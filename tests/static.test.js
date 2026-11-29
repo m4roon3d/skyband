@@ -56,7 +56,7 @@ describe('static checks: index.html', () => {
   });
 
   it('every getElementById() target used by the script exists in the markup', () => {
-    const dynamic = new Set(['btn-reset-empty']); // created at render time
+    const dynamic = new Set(['btn-reset-empty', 'btn-retry-air']); // created at render time
     const wanted = [...script.matchAll(/getElementById\('([^']+)'\)/g)].map((m) => m[1]);
     assert.ok(wanted.length > 60);
     const missing = wanted.filter((id) => !dynamic.has(id) && !doc.getElementById(id));

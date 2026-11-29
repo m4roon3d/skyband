@@ -53,3 +53,4 @@ See [docs/CLAUDE_HANDOVER.md](docs/CLAUDE_HANDOVER.md) for the original handover
 - **Share link**: the share button in the player copies (or opens the share sheet for) a link to your station and place. Opening it loads them without autoplay.
 - **Listening stats**: Today, last 7 days, countries heard and most-played stations, in the skyband menu. Stored only in this browser.
 - **Featured chip**: one tap next to Best for the free official high-quality streams.
+- **AIR (All India Radio)**: an AIR tab in the filter shelf (or type `AIR` / `akashvani` in search) lists Akashvani, Vividh Bharati, FM Gold, FM Rainbow and regional AIR stations, fetched live and health-checked from Radio Browser.
