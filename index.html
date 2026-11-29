@@ -378,6 +378,7 @@
             <div class="flex items-center gap-1 text-[11px]">
               <button data-tab="explore" type="button" class="nav-tab px-2 py-0.5 rounded-md font-semibold">Dial</button>
               <button data-tab="featured" type="button" class="nav-tab px-2 py-0.5 rounded-md font-semibold">Featured</button>
+              <button data-tab="air" type="button" title="All India Radio (Akashvani): official public-service streams" class="nav-tab px-2 py-0.5 rounded-md font-semibold">AIR</button>
               <button data-tab="favorites" type="button" class="nav-tab px-2 py-0.5 rounded-md font-semibold">Saved (<span id="fav-count">0</span>)</button>
               <button data-tab="recent" type="button" class="nav-tab px-2 py-0.5 rounded-md font-semibold">Log (<span id="recent-count">0</span>)</button>
             </div>
@@ -722,6 +723,15 @@
         'https://at1.api.radio-browser.info'
       ];
 
+      // AIR: All India Radio / Akashvani, India's public broadcaster. Its online streams are free and official.
+      // Pulled live from Radio Browser (health-checked) rather than hard-coded, because AIR rotates its stream URLs.
+      const AIR_QUERIES = ['All India Radio', 'Akashvani', 'Aakashvani', 'Vividh Bharati', 'AIR FM', 'News On AIR', 'FM Gold', 'FM Rainbow', 'Prasar Bharati'];
+      const AIR_NAME_RE = /\b(all\s*india\s*radio|a{1,2}kashvani|vividh\s*bharati|news\s*on\s*air|prasar\s*bharati|fm\s*gold|fm\s*rainbow|air\s*fm)\b|^air\b/i;
+      function isAirStation(raw) {
+        if (!raw || (raw.countrycode || '').toUpperCase() !== 'IN') return false;
+        return AIR_NAME_RE.test(`${raw.name || ''}`) || /\b(akashvani|all india radio|prasar bharati)\b/i.test(`${raw.tags || ''} ${raw.homepage || ''}`) || /(newsonair|prasarbharati)\./i.test(raw.homepage || '');
+      }
+
       const KNOWN_GENRES = ['kannada', 'hindi', 'jazz', 'classical', 'pop', 'rock', 'electronic', 'ambient', 'news', 'techno', 'chill', 'lofi', 'indie', 'blues', 'soul', 'bollywood'];
 
       const state = {
@@ -739,6 +749,8 @@
         autoHealAttempts: 0,
         searchQuery: '',
         stations: [],
+        airStations: [],
+        airStatus: 'idle', // 'idle' | 'loading' | 'ready' | 'error'
         favorites: loadStored('atlasfm_favorites', []),
         tasteCounts: loadStored('atlasfm_taste', {}),
         passportCountries: loadStored('atlasfm_passport', []),
@@ -1444,6 +1456,31 @@
         throw new Error('Mirrors unreachable');
       }
 
+      // Fetch AIR stations once per session; every query runs in parallel and a single mirror failure is tolerated.
+      let airLoadPromise = null;
+      function loadAirStations(force) {
+        if (airLoadPromise && !force) return airLoadPromise;
+        state.airStatus = 'loading';
+        airLoadPromise = (async () => {
+          const results = await Promise.allSettled(AIR_QUERIES.map((name) => fetchRadioBrowser({ countrycode: 'IN', name, limit: '100' })));
+          const ok = results.filter((r) => r.status === 'fulfilled');
+          const raw = ok.flatMap((r) => r.value).filter((r) => isAirStation(r) && (r.url_resolved || r.url));
+          const byUrl = new Map();
+          raw.forEach((r) => { const k = (r.url_resolved || r.url).trim(); if (!byUrl.has(k)) byUrl.set(k, r); });
+          state.airStations = mergeUnique([], Array.from(byUrl.values()));
+          state.airStatus = ok.length === 0 ? 'error' : 'ready';
+          if (state.airStatus === 'error') airLoadPromise = null; // allow a retry next time the tab opens
+          if (state.activeTab === 'air') renderStationList();
+          return state.airStations;
+        })();
+        return airLoadPromise;
+      }
+      function openAirTab() {
+        state.activeTab = 'air';
+        if (state.airStatus === 'idle' || state.airStatus === 'error') loadAirStations();
+        renderStationList();
+      }
+
       let loadSeq = 0; // only the most recent load may publish results (older, slower responses are dropped)
       async function loadStationsForScope(autoPlayBest) {
         const seq = ++loadSeq;
@@ -1593,6 +1630,7 @@
         const q = rawQ.trim(); dom.searchDropdown.classList.add('hidden');
         if (!q) { state.searchQuery = ''; state.band = 'all'; state.genre = 'all'; updateLocationUI(); loadStationsForScope(); return; }
         const lower = q.toLowerCase(); let place = null, band = null, genre = null, rem = lower;
+        if (/^(air|a{1,2}kashvani|all\s*india\s*radio|vividh\s*bharati|prasar\s*bharati)$/i.test(q)) { state.searchQuery = ''; updateLocationUI(); openAirTab(); return; }
         if (/\bfm\b/.test(lower)) { band = 'fm'; rem = rem.replace(/\bfm\b/g, ' '); }
         else if (/\b(am|mw)\b/.test(lower)) { band = 'am'; rem = rem.replace(/\b(am|mw)\b/g, ' '); }
         if (/late\s*night|sleep|calm|chill|rainy/.test(lower)) { genre = 'ambient'; rem = rem.replace(/late\s*night|sleep|calm|chill|rainy/g, ' '); }
@@ -1741,7 +1779,7 @@
       }
 
       function getVisibleStations() {
-        let base = state.activeTab === 'favorites' ? state.favorites : state.activeTab === 'recent' ? state.recent : state.activeTab === 'featured' ? FEATURED_STATIONS.map(normalizeStation) : state.stations;
+        let base = state.activeTab === 'favorites' ? state.favorites : state.activeTab === 'recent' ? state.recent : state.activeTab === 'featured' ? FEATURED_STATIONS.map(normalizeStation) : state.activeTab === 'air' ? state.airStations.map(normalizeStation) : state.stations;
         const localTime = getLocalTimeInfo(state.location);
         base = base.map((st) => {
           const u = { ...st, distanceKm: st.hasExactGeo ? haversineKm(state.location.lat, state.location.lng, st.geo_lat, st.geo_long) : st.isLocalMatch ? 12 : null };
@@ -1820,6 +1858,10 @@
 
       function renderStationList() {
         updateControlsUI();
+        if (state.activeTab === 'air' && state.airStatus === 'loading') {
+          dom.stationList.innerHTML = `<div class="p-8 text-center text-slate-400 text-xs flex flex-col items-center gap-2.5"><div class="w-5 h-5 border-2 border-[#ff7a18] border-t-transparent rounded-full animate-spin"></div><span>Tuning All India Radio...</span></div>`;
+          return;
+        }
         if (state.isFetching && state.activeTab === 'explore') {
           dom.stationList.innerHTML = `<div class="p-8 text-center text-slate-400 text-xs flex flex-col items-center gap-2.5"><div class="w-5 h-5 border-2 border-[#ff7a18] border-t-transparent rounded-full animate-spin"></div><span>Scanning ${escapeHtml(state.location.city)}...</span></div>`;
           return;
@@ -1829,8 +1871,10 @@
         dom.collapsedCountLabel.textContent = `${list.length} stations · ${state.location.city}`;
 
         if (list.length === 0) {
-          dom.stationList.innerHTML = `<div class="p-8 text-center text-slate-400 text-xs space-y-2.5"><p>${state.activeTab === 'favorites' ? 'No saved stations yet.' : state.activeTab === 'recent' ? 'No listening history yet.' : 'No signals matched.'}</p>${state.activeTab === 'explore' ? '<button id="btn-reset-empty" type="button" class="press px-3 py-1 rounded-full bg-[#ff7a18] text-slate-950 font-bold">Reset Filters</button>' : ''}</div>`;
+          dom.stationList.innerHTML = `<div class="p-8 text-center text-slate-400 text-xs space-y-2.5"><p>${state.activeTab === 'favorites' ? 'No saved stations yet.' : state.activeTab === 'recent' ? 'No listening history yet.' : state.activeTab === 'air' ? (state.airStatus === 'error' ? 'Couldn’t reach All India Radio right now.' : 'No AIR stations matched.') : 'No signals matched.'}</p>${state.activeTab === 'air' && state.airStatus === 'error' ? '<button id="btn-retry-air" type="button" class="press px-3 py-1 rounded-full bg-[#ff7a18] text-slate-950 font-bold">Try again</button>' : ''}${state.activeTab === 'explore' ? '<button id="btn-reset-empty" type="button" class="press px-3 py-1 rounded-full bg-[#ff7a18] text-slate-950 font-bold">Reset Filters</button>' : ''}</div>`;
           const rb = document.getElementById('btn-reset-empty');
+          const ra = document.getElementById('btn-retry-air');
+          if (ra) ra.addEventListener('click', () => openAirTab());
           if (rb) rb.addEventListener('click', () => { state.band = 'all'; state.genre = 'all'; state.vibeActive = false; state.searchQuery = ''; dom.searchInput.value = ''; updateLocationUI(); loadStationsForScope(); });
           return;
         }
@@ -2325,7 +2369,7 @@
           updateLocationUI(); flyMapToScope(); loadStationsForScope();
         });
 
-        document.querySelectorAll('.nav-tab').forEach((btn) => btn.addEventListener('click', () => { state.activeTab = btn.dataset.tab; renderStationList(); }));
+        document.querySelectorAll('.nav-tab').forEach((btn) => btn.addEventListener('click', () => { if (btn.dataset.tab === 'air') { openAirTab(); return; } state.activeTab = btn.dataset.tab; renderStationList(); }));
         document.getElementById('band-chips').addEventListener('click', (e) => { const b = e.target.closest('.band-btn'); if (b) { state.band = b.dataset.band; renderStationList(); } });
         document.getElementById('genre-chips').addEventListener('click', (e) => { const g = e.target.closest('.genre-btn'); if (g) { state.genre = g.dataset.genre; renderStationList(); } });
         dom.sortSelect.addEventListener('change', () => { state.sortBy = dom.sortSelect.value; renderStationList(); });
