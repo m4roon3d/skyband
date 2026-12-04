@@ -8,73 +8,114 @@ import 'fakes.dart';
 
 void main() {
   Future<(AppState, FakePlayer)> pumpApp(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
     final player = FakePlayer();
-    final state = AppState(api: FakeApi(), player: player, store: await memoryStore());
+    final state = AppState(api: FakeApi(), player: player, store: await memoryStore(), clock: () => DateTime(2026, 12, 4, 21));
     await tester.pumpWidget(SkybandApp(state: state, showMap: false));
     await state.init();
     await tester.pumpAndSettle();
     return (state, player);
   }
 
-  testWidgets('shows the lowercase brand, scopes and local stations', (tester) async {
+  /// Settle playback so no stall / stats timers outlive the test.
+  Future<void> stopPlayback(WidgetTester tester, FakePlayer player) async {
+    player.status.add(PlayerStatus.paused);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3)); // let any toast expire
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('map home: brand, journeys, five scopes and the station sheet', (tester) async {
     await pumpApp(tester);
     expect(find.text('skyband'), findsOneWidget);
-    for (final s in ['Nearby', 'State', 'Country', 'World']) {
-      expect(find.text(s), findsOneWidget);
+    expect(find.text('World Tour'), findsOneWidget);
+    expect(find.text('Spin'), findsOneWidget);
+    expect(find.text('Follow the Night'), findsOneWidget);
+    for (final s in ['Nearby', 'City', 'State', 'Country', 'World']) {
+      expect(find.text(s), findsWidgets, reason: s);
+    }
+    for (final v in ['Globe', 'Flat', 'Street', 'Satellite']) {
+      expect(find.text(v), findsOneWidget, reason: v);
     }
     expect(find.text('Station a'), findsOneWidget);
     expect(find.byKey(const Key('mini-player')), findsNothing);
   });
 
-  testWidgets('tapping a station shows the mini player', (tester) async {
+  testWidgets('tapping a station shows the player bar; it opens Now Playing', (tester) async {
     final (state, player) = await pumpApp(tester);
     await tester.tap(find.text('Station b'));
     await tester.pump();
     expect(find.byKey(const Key('mini-player')), findsOneWidget);
     expect(player.log, ['load b', 'play']);
-    expect(state.current!.id, 'b');
-    player.status.add(PlayerStatus.playing); // clears the stall guard timer
+    player.status.add(PlayerStatus.playing);
     await tester.pump();
     await tester.pump();
-    expect(find.byIcon(Icons.pause), findsOneWidget);
+    expect(state.passport.single.country, 'India');
+    await tester.tap(find.byKey(const Key('mini-player')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ambient mixer'), findsOneWidget);
+    expect(find.text('Auto-skip dead streams'), findsOneWidget);
+    await stopPlayback(tester, player);
   });
 
-  testWidgets('AIR tab loads All India Radio', (tester) async {
+  testWidgets('World Tour: card with countdown, Next stop, End tour', (tester) async {
+    final (state, player) = await pumpApp(tester);
+    await tester.tap(find.byKey(const Key('start-tour')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const Key('tour-card')), findsOneWidget);
+    expect(find.textContaining('WORLD TOUR · STOP 1'), findsOneWidget);
+    final first = state.place.city;
+    await tester.tap(find.byKey(const Key('tour-next')));
+    await tester.pump();
+    await tester.pump();
+    expect(state.place.city, isNot(first));
+    expect(find.textContaining('WORLD TOUR · STOP 2'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tour-end')));
+    await tester.pump();
+    expect(state.tourActive, isFalse);
+    expect(find.byKey(const Key('tour-card')), findsNothing);
+    await stopPlayback(tester, player);
+  });
+
+  testWidgets('Discover: AIR banner opens All India Radio', (tester) async {
     await pumpApp(tester);
-    await tester.tap(find.text('AIR'));
+    await tester.tap(find.text('Discover'));
     await tester.pumpAndSettle();
-    expect(find.text('All India Radio'), findsOneWidget);
+    expect(find.text('Mood radio'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('air-banner')));
+    await tester.pumpAndSettle();
     expect(find.text('All India Radio Bengaluru'), findsOneWidget);
     expect(find.text('Vividh Bharati'), findsOneWidget);
   });
 
-  testWidgets('Featured tab lists the free official streams', (tester) async {
+  testWidgets('search "AIR" opens All India Radio', (tester) async {
     await pumpApp(tester);
-    await tester.tap(find.text('Featured').last);
-    await tester.pumpAndSettle();
-    expect(find.textContaining('SomaFM'), findsWidgets);
-  });
-
-  testWidgets('search "AIR" jumps to the AIR tab', (tester) async {
-    final (state, _) = await pumpApp(tester);
     await tester.tap(find.byKey(const Key('search-box')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('search-field')), 'AIR');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
-    expect(state.tab, 2);
     expect(find.text('Vividh Bharati'), findsOneWidget);
   });
 
-  testWidgets('saving from a tile puts it in Library', (tester) async {
+  testWidgets('Library: passport, save a station, and switch theme in Appearance', (tester) async {
     final (state, _) = await pumpApp(tester);
     await tester.tap(find.byTooltip('Save').first);
     await tester.pump();
     expect(state.favorites, hasLength(1));
     await tester.tap(find.text('Library'));
     await tester.pumpAndSettle();
-    expect(find.text('Station a'), findsWidgets);
-    await tester.pump(const Duration(seconds: 5)); // let the toast expire
+    expect(find.text('World Passport'), findsOneWidget);
+    expect(find.text('Saved · 1'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('open-appearance')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('theme-daylight')));
+    await tester.pumpAndSettle();
+    expect(state.palette.id, 'daylight');
+    await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
   });
 }

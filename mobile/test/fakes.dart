@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skyband/models/place.dart';
 import 'package:skyband/models/station.dart';
+import 'package:skyband/services/ambient.dart';
 import 'package:skyband/services/player.dart';
 import 'package:skyband/services/radio_api.dart';
 import 'package:skyband/services/store.dart';
@@ -128,3 +129,14 @@ Future<Store> memoryStore([Map<String, Object> seed = const {}]) async {
 
 /// Lets queued stream events reach their listeners.
 Future<void> flush() => Future<void>.delayed(Duration.zero);
+
+class FakeMixer implements AmbientMixer {
+  final levels = <AmbientLayer, double>{};
+  bool stopped = false;
+
+  @override
+  Future<void> setLevel(AmbientLayer layer, double volume) async => levels[layer] = volume;
+
+  @override
+  Future<void> stopAll() async => stopped = true;
+}

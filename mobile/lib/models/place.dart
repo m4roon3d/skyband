@@ -7,6 +7,7 @@ class Place {
     this.region = '',
     this.country = '',
     this.countryCode = '',
+    this.tz = '',
   });
 
   final String city;
@@ -16,10 +17,13 @@ class Place {
   final double lat;
   final double lng;
 
+  /// IANA time zone when known (built-in cities). Otherwise local time is estimated from longitude, like the web app.
+  final String tz;
+
   String get subtitle => [region, country].where((s) => s.trim().isNotEmpty).join(', ');
 
   Map<String, dynamic> toJson() =>
-      {'city': city, 'region': region, 'country': country, 'countryCode': countryCode, 'lat': lat, 'lng': lng};
+      {'city': city, 'region': region, 'country': country, 'countryCode': countryCode, 'lat': lat, 'lng': lng, 'tz': tz};
 
   static Place? fromJson(Object? j) {
     if (j is! Map) return null;
@@ -32,16 +36,18 @@ class Place {
       countryCode: '${j['countryCode'] ?? ''}',
       lat: lat.toDouble(),
       lng: lng.toDouble(),
+      tz: '${j['tz'] ?? ''}',
     );
   }
 }
 
-/// How far around the current place to look for stations.
-enum Scope { nearby, region, country, world }
+/// How far around the current place to look for stations (same five as the web app).
+enum Scope { nearby, city, region, country, world }
 
 extension ScopeLabel on Scope {
   String get label => switch (this) {
         Scope.nearby => 'Nearby',
+        Scope.city => 'City',
         Scope.region => 'State',
         Scope.country => 'Country',
         Scope.world => 'World',

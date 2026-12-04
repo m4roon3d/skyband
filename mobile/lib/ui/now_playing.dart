@@ -1,0 +1,242 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../services/ambient.dart';
+import '../services/player.dart';
+import 'common.dart';
+
+Future<void> showNowPlaying(BuildContext context) => Navigator.of(context).push(PageRouteBuilder<void>(
+      pageBuilder: (_, _, _) => const NowPlayingScreen(),
+      transitionsBuilder: (_, a, _, child) =>
+          SlideTransition(position: Tween(begin: const Offset(0, 1), end: Offset.zero).chain(CurveTween(curve: Curves.easeOutCubic)).animate(a), child: child),
+    ));
+
+/// Full-screen player: track name, signal, controls, Save / Share / Sleep / Alarm, ambient mixer, auto-skip.
+class NowPlayingScreen extends StatelessWidget {
+  const NowPlayingScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final p = app.palette;
+    final s = app.current;
+    if (s == null) return Scaffold(backgroundColor: p.bg, appBar: AppBar(backgroundColor: p.bg));
+    final fav = app.isFavorite(s);
+    final failed = app.failed.contains(s.id);
+    final verified = app.verified.contains(s.id);
+    final sleepLeft = app.sleepAt?.difference(app.now());
+    final alarm = app.alarmAt;
+    return Scaffold(
+      backgroundColor: p.bg,
+      body: Container(
+        decoration: BoxDecoration(gradient: RadialGradient(center: const Alignment(0, -1.1), radius: 1.2, colors: [p.artTint, p.bg])),
+        child: SafeArea(
+          child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+            Row(children: [
+              IconButton(tooltip: 'Close', onPressed: () => Navigator.of(context).pop(), icon: Icon(Icons.keyboard_arrow_down, color: p.text, size: 30)),
+              Expanded(
+                child: Text(app.tourActive ? 'World Tour · ${app.place.city}' : 'Now playing',
+                    textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: p.muted, fontWeight: FontWeight.w600)),
+              ),
+              IconButton(
+                tooltip: 'Show on the map',
+                onPressed: () {
+                  AppScope.read(context).setTab(0);
+                  Navigator.of(context).pop();
+                },
+                icon: Icon(Icons.place_outlined, color: p.text),
+              ),
+            ]),
+            const SizedBox(height: 8),
+            Center(
+              child: Container(
+                width: 210,
+                height: 210,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: [p.artTint, p.surface], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                  borderRadius: BorderRadius.circular(34),
+                  border: Border.all(color: p.accent.withValues(alpha: 0.3)),
+                  boxShadow: [BoxShadow(color: p.accent.withValues(alpha: 0.12), blurRadius: 50, offset: const Offset(0, 20))],
+                ),
+                child: Icon(app.isPlaying ? Icons.graphic_eq : Icons.radio, size: 92, color: p.accent),
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(s.name, textAlign: TextAlign.center, style: TextStyle(fontSize: 23, fontWeight: FontWeight.w800, color: p.text)),
+            if (app.nowPlayingText != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(app.nowPlayingText!, textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: p.soft)),
+              ),
+            const SizedBox(height: 8),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              SignalBars(pct: s.reliability, failed: failed, verified: verified),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  [
+                    failed ? 'Failed this session' : verified ? 'Verified live' : '${s.reliability}% likely to play',
+                    if (s.place.isNotEmpty) s.place,
+                    s.quality,
+                  ].join(' · '),
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, color: app.status == PlayerStatus.error ? p.rose : p.muted),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 18),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              IconButton(iconSize: 34, tooltip: 'Previous station', onPressed: () => AppScope.read(context).previous(), icon: Icon(Icons.skip_previous_rounded, color: p.text)),
+              const SizedBox(width: 22),
+              const PlayPauseButton(size: 74),
+              const SizedBox(width: 22),
+              IconButton(iconSize: 34, tooltip: 'Next station', onPressed: () => AppScope.read(context).next(), icon: Icon(Icons.skip_next_rounded, color: p.text)),
+            ]),
+            const SizedBox(height: 18),
+            Row(children: [
+              _Tool(icon: fav ? Icons.favorite : Icons.favorite_border, label: fav ? 'Saved' : 'Save', active: fav, onTap: () => AppScope.read(context).toggleFavorite(s)),
+              _Tool(
+                icon: Icons.ios_share,
+                label: 'Share',
+                onTap: () => SharePlus.instance.share(ShareParams(text: '${s.name} on skyband\n${AppScope.read(context).shareUrl(s)}')),
+              ),
+              _Tool(
+                icon: Icons.bedtime_outlined,
+                label: sleepLeft == null ? 'Sleep' : 'Sleep · ${sleepLeft.inMinutes + 1}m',
+                active: sleepLeft != null,
+                onTap: () => _pickSleep(context),
+              ),
+              _Tool(
+                icon: Icons.alarm,
+                label: alarm == null ? 'Alarm' : TimeOfDay.fromDateTime(alarm).format(context),
+                active: alarm != null,
+                onTap: () => _pickAlarm(context),
+              ),
+            ]),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 6, 6),
+              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: p.line)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text('Ambient mixer', style: TextStyle(fontWeight: FontWeight.w700, color: p.text))),
+                  if (app.ambientOn)
+                    TextButton(
+                      onPressed: () {
+                        for (final l in AmbientLayer.values) {
+                          AppScope.read(context).setAmbient(l, 0);
+                        }
+                      },
+                      child: const Text('All off'),
+                    ),
+                ]),
+                for (final l in AmbientLayer.values)
+                  Row(children: [
+                    Icon(switch (l) { AmbientLayer.rain => Icons.water_drop_outlined, AmbientLayer.vinyl => Icons.album_outlined, AmbientLayer.hum => Icons.graphic_eq },
+                        size: 19, color: (app.ambientLevels[l] ?? 0) > 0 ? p.sky : p.muted),
+                    const SizedBox(width: 8),
+                    SizedBox(width: 96, child: Text(l.label, style: TextStyle(fontSize: 13, color: p.soft))),
+                    Expanded(
+                      child: Slider(
+                        value: app.ambientLevels[l] ?? 0,
+                        max: 0.6,
+                        semanticFormatterCallback: (v) => '${l.label} ${(v / 0.6 * 100).round()} percent',
+                        onChanged: (v) => AppScope.read(context).setAmbient(l, v),
+                      ),
+                    ),
+                  ]),
+              ]),
+            ),
+            const SizedBox(height: 6),
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              value: app.autoSkip,
+              activeTrackColor: p.accent2,
+              title: Text('Auto-skip dead streams', style: TextStyle(fontSize: 14, color: p.text)),
+              subtitle: Text('Moves on after 12 seconds of silence', style: TextStyle(fontSize: 12, color: p.muted)),
+              onChanged: (v) => AppScope.read(context).setAutoSkip(v),
+            ),
+            if (s.homepage.startsWith('http'))
+              TextButton.icon(
+                onPressed: () => launchUrl(Uri.parse(s.homepage), mode: LaunchMode.externalApplication),
+                icon: const Icon(Icons.public, size: 18),
+                label: const Text('Station website'),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickSleep(BuildContext context) async {
+    final app = AppScope.read(context);
+    final choice = await showModalBottomSheet<int>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          for (final m in const [15, 30, 60, 90]) ListTile(title: Text('$m minutes'), onTap: () => Navigator.pop(c, m)),
+          if (app.sleepAt != null) ListTile(title: Text('Turn off', style: TextStyle(color: app.palette.rose)), onTap: () => Navigator.pop(c, 0)),
+        ]),
+      ),
+    );
+    if (choice == null) return;
+    app.setSleepTimer(choice == 0 ? null : Duration(minutes: choice));
+  }
+
+  Future<void> _pickAlarm(BuildContext context) async {
+    final app = AppScope.read(context);
+    if (app.alarmAt != null) {
+      final off = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('Wake-up alarm'),
+          content: Text('Set for ${TimeOfDay.fromDateTime(app.alarmAt!).format(context)}. skyband plays your station then, as long as the app is still running in the background.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep')),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Turn off')),
+          ],
+        ),
+      );
+      if (off == true) app.cancelAlarm();
+      return;
+    }
+    final t = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 7, minute: 0), helpText: 'Wake up to skyband at');
+    if (t != null) app.setAlarm(t.hour, t.minute);
+  }
+}
+
+class _Tool extends StatelessWidget {
+  const _Tool({required this.icon, required this.label, required this.onTap, this.active = false});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.sky;
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 3),
+        child: Material(
+          color: active ? p.accent.withValues(alpha: 0.12) : p.surface,
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: SizedBox(
+              height: 60,
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Icon(icon, color: active ? p.accent : p.text, size: 21),
+                const SizedBox(height: 4),
+                Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: active ? p.accent : p.muted)),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

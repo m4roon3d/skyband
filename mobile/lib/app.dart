@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'state/app_state.dart';
 import 'ui/common.dart';
-import 'ui/explore.dart';
+import 'ui/discover.dart';
+import 'ui/library.dart';
 import 'ui/lists.dart';
-import 'ui/player.dart';
+import 'ui/map_screen.dart';
+import 'ui/now_playing.dart';
 import 'ui/theme.dart';
 
 class SkybandApp extends StatelessWidget {
@@ -14,17 +16,22 @@ class SkybandApp extends StatelessWidget {
   final bool showMap;
 
   @override
-  Widget build(BuildContext context) => AppScope(
-        state: state,
-        child: MaterialApp(
+  Widget build(BuildContext context) {
+    openNowPlaying = showNowPlaying;
+    return AppScope(
+      state: state,
+      child: Builder(builder: (context) {
+        final app = AppScope.of(context);
+        final theme = buildTheme(app.palette, app.font);
+        return MaterialApp(
           title: 'skyband',
           debugShowCheckedModeBanner: false,
-          theme: skyTheme(),
-          darkTheme: skyTheme(),
-          themeMode: ThemeMode.dark,
+          theme: theme,
           home: HomeShell(showMap: showMap),
-        ),
-      );
+        );
+      }),
+    );
+  }
 }
 
 class HomeShell extends StatefulWidget {
@@ -66,32 +73,28 @@ class _HomeShellState extends State<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+    final p = app.palette;
+    final screens = <Widget>[MapScreen(showMap: widget.showMap), const DiscoverScreen(), const LibraryScreen()];
     return Scaffold(
+      backgroundColor: p.bg,
       body: IndexedStack(
         index: app.tab,
         children: [
-          // Hidden tabs keep their state but stop animating (no spinners burning battery off-screen).
-          for (final (i, screen) in [
-            ExploreScreen(showMap: widget.showMap),
-            const FeaturedScreen(),
-            const AirScreen(),
-            const LibraryScreen(),
-          ].indexed)
-            TickerMode(enabled: i == app.tab, child: screen),
+          // Hidden tabs keep their state but stop animating.
+          for (final (i, screen) in screens.indexed) TickerMode(enabled: i == app.tab, child: screen),
         ],
       ),
       bottomNavigationBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const MiniPlayer(),
+          ColoredBox(color: app.tab == 0 ? p.surface : p.bg, child: PlayerBar(onOpen: () => showNowPlaying(context))),
           NavigationBar(
             selectedIndex: app.tab,
             onDestinationSelected: (i) => AppScope.read(context).setTab(i),
             height: 64,
             destinations: const [
-              NavigationDestination(icon: Icon(Icons.public), label: 'Explore'),
-              NavigationDestination(icon: Icon(Icons.star_border), selectedIcon: Icon(Icons.star), label: 'Featured'),
-              NavigationDestination(icon: Icon(Icons.radio_outlined), selectedIcon: Icon(Icons.radio), label: 'AIR'),
+              NavigationDestination(icon: Icon(Icons.public), label: 'Map'),
+              NavigationDestination(icon: Icon(Icons.explore_outlined), selectedIcon: Icon(Icons.explore), label: 'Discover'),
               NavigationDestination(icon: Icon(Icons.favorite_border), selectedIcon: Icon(Icons.favorite), label: 'Library'),
             ],
           ),

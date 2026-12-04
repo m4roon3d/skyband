@@ -69,4 +69,23 @@ class Store {
 
   bool get autoSkip => _prefs.getBool(_autoSkip) ?? true;
   Future<void> setAutoSkip(bool v) => _prefs.setBool(_autoSkip, v);
+
+  // Settings and collections added with the map-first redesign.
+  String? getString(String key) => _prefs.getString(key);
+  Future<void> setString(String key, String value) => _prefs.setString(key, value);
+  bool? getBool(String key) => _prefs.getBool(key);
+  Future<void> setBool(String key, bool value) => _prefs.setBool(key, value);
+  int? getInt(String key) => _prefs.getInt(key);
+  Future<void> setInt(String key, int? value) => value == null ? _prefs.remove(key) : _prefs.setInt(key, value);
+
+  Object? getJson(String key) {
+    try {
+      final raw = _prefs.getString(key);
+      return raw == null ? null : jsonDecode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> setJson(String key, Object? value) => _prefs.setString(key, jsonEncode(value));
 }

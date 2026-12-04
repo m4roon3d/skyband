@@ -1,6 +1,10 @@
+import 'dart:math';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:skyband/data/catalogue.dart';
 import 'package:skyband/models/place.dart';
+import 'package:skyband/services/ambient.dart';
 import 'package:skyband/services/player.dart';
 import 'package:skyband/state/app_state.dart';
 
@@ -10,10 +14,14 @@ void main() {
   late FakeApi api;
   late FakePlayer player;
 
+  late FakeMixer mixer;
+  var clock = DateTime(2026, 12, 4, 21, 0);
+
   Future<AppState> make({Map<String, Object> seed = const {}}) async {
     api = FakeApi();
     player = FakePlayer();
-    final s = AppState(api: api, player: player, store: await memoryStore(seed));
+    mixer = FakeMixer();
+    final s = AppState(api: api, player: player, store: await memoryStore(seed), ambient: mixer, random: Random(1), clock: () => clock);
     await s.init();
     return s;
   }
@@ -168,6 +176,197 @@ void main() {
       fa.elapse(const Duration(minutes: 15, seconds: 1));
       expect(player.log, contains('pause'));
       expect(s.sleepAt, isNull);
+    });
+  });
+
+  group('journeys', () {
+    test('pickDestination prefers countries not yet stamped, never the current one', () async {
+      final s = await make();
+      for (var i = 0; i < 30; i++) {
+        final p = s.pickDestination();
+        expect(p.country, isNot('India'));
+      }
+    });
+
+    test('Spin moves the place, records the flight arc and keeps playback off', () async {
+      final s = await make();
+      final seq = s.moveSeq;
+      await s.spin();
+      expect(s.place.city, isNot('Bengaluru'));
+      expect(s.flightFrom!.city, 'Bengaluru');
+      expect(s.moveSeq, seq + 1);
+      expect(s.scope, Scope.city);
+      expect(player.log, isEmpty);
+    });
+
+    test('Follow the Night and Golden Hour tune in and start playing', () async {
+      final s = await make();
+      await s.followTheNight();
+      expect(s.vibe, isTrue);
+      expect(player.log, contains('play'));
+      player.log.clear();
+      await s.goldenHour();
+      expect(player.log, contains('play'));
+    });
+
+    test('a mood loads worldwide by tag and plays; picking a scope leaves it', () async {
+      final s = await make();
+      await s.tuneMood(moods.first);
+      expect(s.activeMood!.id, 'focus');
+      expect(player.log, contains('play'));
+      await s.setScope(Scope.country);
+      expect(s.activeMood, isNull);
+    });
+  });
+
+  group('World Tour', () {
+    test('starts, counts down 45 s per stop, moves on, and Stay here keeps the music', () {
+      fakeAsync((fa) {
+        late AppState s;
+        make().then((v) => s = v);
+        fa.flushMicrotasks();
+        s.startTour();
+        fa.flushMicrotasks();
+        expect(s.tourActive, isTrue);
+        expect(s.tourRoute.first.city, 'Bengaluru');
+        final first = s.place;
+        expect(first.city, isNot('Bengaluru'));
+        player.status.add(PlayerStatus.playing);
+        fa.flushMicrotasks();
+        fa.elapse(const Duration(seconds: 10));
+        expect(s.tourSecondsLeft, 35);
+        fa.elapse(const Duration(seconds: 36));
+        expect(s.place, isNot(first));
+        expect(s.tourRoute.length, 3);
+        s.stopTour();
+        expect(s.tourActive, isFalse);
+        expect(player.log.last, isNot('pause'));
+        player.status.add(PlayerStatus.paused);
+        fa.flushMicrotasks();
+      });
+    });
+
+    test('End tour pauses the radio', () async {
+      final s = await make();
+      await s.startTour();
+      s.stopTour(stopAudio: true);
+      expect(player.log.last, 'pause');
+      expect(s.tourActive, isFalse);
+    });
+
+    test('tapping the map ends a tour', () async {
+      final s = await make();
+      await s.startTour();
+      await s.tuneTo(10, 10);
+      expect(s.tourActive, isFalse);
+      expect(s.place.city, 'Dropped pin');
+    });
+  });
+
+  group('passport + stats', () {
+    test('playing a station stamps its country once and persists', () async {
+      final s = await make();
+      await s.playFrom(s.stations, s.stations.first);
+      player.status.add(PlayerStatus.playing);
+      await flush();
+      expect(s.passport.map((p) => p.country), ['India']);
+      expect(s.verified, contains('a'));
+      player.status.add(PlayerStatus.paused);
+      await flush();
+      final again = AppState(api: FakeApi(), player: FakePlayer(), store: s.store);
+      await again.init();
+      expect(again.passport.single.countryCode, 'IN');
+    });
+
+    test('listening time adds up per day, week, station and country', () async {
+      final s = await make();
+      await s.playFrom(s.stations, s.stations.first);
+      s.recordListening(600);
+      s.recordListening(3000);
+      expect(s.listenedToday, 3600);
+      expect(s.listenedWeek, 3600);
+      expect(s.statsCountries['India'], 3600);
+      expect(s.topStations.single.seconds, 3600);
+      expect(AppState.formatListen(3600), '1h 00m');
+      expect(AppState.formatListen(30), '<1m');
+      expect(AppState.formatListen(0), '0m');
+    });
+  });
+
+  group('alarm', () {
+    test('rings at the set time and plays; a long-missed alarm only tells you', () async {
+      clock = DateTime(2026, 12, 4, 21, 0);
+      final s = await make();
+      s.setAlarm(6, 30);
+      expect(s.alarmAt, DateTime(2026, 12, 5, 6, 30));
+      clock = DateTime(2026, 12, 5, 6, 31);
+      s.alarmTick();
+      expect(s.alarmAt, isNull);
+      expect(player.log, contains('play'));
+
+      clock = DateTime(2026, 12, 5, 7, 0);
+      s.setAlarm(7, 30);
+      clock = DateTime(2026, 12, 5, 9, 0);
+      player.log.clear();
+      s.alarmTick();
+      expect(player.log, isEmpty);
+      expect(s.takeMessage(), contains('missed'));
+      clock = DateTime(2026, 12, 4, 21, 0);
+    });
+  });
+
+  group('appearance + filters + ambient', () {
+    test('theme, font, follow-the-sun and default map view persist', () async {
+      final s = await make();
+      s.setTheme('aurora');
+      s.setFont('mono');
+      s.setDefaultMapView(MapView.satellite);
+      s.setShading(false);
+      expect(s.palette.id, 'aurora');
+      final again = AppState(api: FakeApi(), player: FakePlayer(), store: s.store, clock: () => DateTime(2026, 12, 4, 12));
+      await again.init();
+      expect(again.palette.id, 'aurora');
+      expect(again.font.id, 'mono');
+      expect(again.mapView, MapView.satellite);
+      expect(again.shading, isFalse);
+      again.setFollowSun(true);
+      expect(again.palette.id, 'daylight'); // noon
+      clock = DateTime(2026, 12, 4, 23);
+      s.setFollowSun(true);
+      expect(s.palette.id, 'midnight');
+      clock = DateTime(2026, 12, 4, 21, 0);
+    });
+
+    test('genre, sort and reset', () async {
+      final s = await make();
+      api.local = [
+        st('j', name: 'Jazz Club', clicks: 5),
+        st('p', name: 'Pop Hits', clicks: 900),
+      ];
+      await s.loadStations();
+      s.setGenre('jazz');
+      expect(s.visibleStations.map((x) => x.id), ['j']);
+      s.setGenre('all');
+      s.setSort(SortMode.popular);
+      expect(s.visibleStations.first.id, 'p');
+      expect(s.filtersActive, isTrue);
+      s.resetFilters();
+      expect(s.filtersActive, isFalse);
+    });
+
+    test('ambient levels go to the mixer; the sleep timer silences them too', () {
+      fakeAsync((fa) {
+        late AppState s;
+        make().then((v) => s = v);
+        fa.flushMicrotasks();
+        s.setAmbient(AmbientLayer.rain, 0.3);
+        expect(mixer.levels[AmbientLayer.rain], 0.3);
+        expect(s.ambientOn, isTrue);
+        s.setSleepTimer(const Duration(minutes: 15));
+        fa.elapse(const Duration(minutes: 16));
+        expect(mixer.stopped, isTrue);
+        expect(s.ambientOn, isFalse);
+      });
     });
   });
 }
