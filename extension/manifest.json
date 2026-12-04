@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "skyband",
+  "short_name": "skyband",
+  "version": "1.0.0",
+  "description": "A calm world radio player in your toolbar: Featured streams, All India Radio, search and your saved stations.",
+  "homepage_url": "https://m4roon3d.github.io/skyband/",
+  "minimum_chrome_version": "116",
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
+  "action": {
+    "default_title": "skyband",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png" }
+  },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["offscreen", "storage"],
+  "commands": {
+    "toggle-playback": {
+      "suggested_key": { "default": "Alt+Shift+K" },
+      "description": "Play or pause skyband"
+    }
+  }
+}

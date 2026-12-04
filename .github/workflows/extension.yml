@@ -1,0 +1,44 @@
+name: browser extension
+
+on:
+  push:
+    branches: [main]
+    paths: ['extension/**', 'tests/extension.test.js', '.github/workflows/extension.yml']
+  pull_request:
+    paths: ['extension/**', 'tests/extension.test.js', '.github/workflows/extension.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --test tests/extension.test.js tests/catalogue-sync.test.js
+      - name: Zip for Chrome Web Store / Edge Add-ons
+        run: |
+          VERSION=$(node -p "require('./extension/manifest.json').version")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          cd extension && zip -r -X "../skyband-extension-${VERSION}.zip" . -x '*.map' -x '.DS_Store'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skyband-extension
+          path: skyband-extension-*.zip
+          if-no-files-found: error
+      - name: Publish release (main only)
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="extension-v${VERSION}-${{ github.run_number }}"
+          gh release create "$TAG" skyband-extension-${VERSION}.zip \
+            --title "skyband extension ${VERSION} (Chrome & Edge)" \
+            --notes "Unzip, then open chrome://extensions (or edge://extensions), turn on Developer mode and choose Load unpacked. The same zip can be uploaded to the Chrome Web Store and Edge Add-ons." \
+            --latest=false
