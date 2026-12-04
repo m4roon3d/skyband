@@ -1,0 +1,130 @@
+import 'dart:async';
+
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:skyband/models/place.dart';
+import 'package:skyband/models/station.dart';
+import 'package:skyband/services/player.dart';
+import 'package:skyband/services/radio_api.dart';
+import 'package:skyband/services/store.dart';
+
+Station st(String id, {String name = '', String country = 'India', String cc = 'IN', String codec = 'MP3', int clicks = 100}) => Station(
+      id: id,
+      name: name.isEmpty ? 'Station $id' : name,
+      url: 'https://stream.example.com/$id.mp3',
+      country: country,
+      countryCode: cc,
+      codec: codec,
+      bitrate: 128,
+      clicks: clicks,
+    );
+
+class FakeApi implements RadioApi {
+  List<Station> local = [st('a'), st('b'), st('c')];
+  List<Station> air = [st('air1', name: 'All India Radio Bengaluru'), st('air2', name: 'Vividh Bharati')];
+  bool down = false;
+  int airCalls = 0;
+  final scopes = <Scope>[];
+  Place? reverse;
+
+  @override
+  Future<List<Station>> stationsFor(Place place, Scope scope) async {
+    scopes.add(scope);
+    if (down) throw StateError('offline');
+    return local;
+  }
+
+  @override
+  Future<List<Station>> search(String query) async {
+    if (down) throw StateError('offline');
+    return local.where((s) => s.name.toLowerCase().contains(query.toLowerCase())).toList();
+  }
+
+  @override
+  Future<List<Station>> airStations() async {
+    airCalls++;
+    if (down) throw StateError('offline');
+    return air;
+  }
+
+  @override
+  Future<List<Station>> byTag(String tag) async => local;
+
+  @override
+  Future<Place?> reverseGeocode(double lat, double lng) async => reverse;
+
+  @override
+  Future<Place?> geocode(String query) async =>
+      query.toLowerCase() == 'mysuru' ? const Place(city: 'Mysuru', country: 'India', countryCode: 'IN', lat: 12.3, lng: 76.6) : null;
+}
+
+class FakePlayer implements RadioPlayer {
+  // Asynchronous like just_audio's streams: events arrive on a later microtask, never re-entrantly.
+  final status = StreamController<PlayerStatus>.broadcast();
+  final index = StreamController<int?>.broadcast();
+  List<Station> queue = [];
+  int i = 0;
+  final log = <String>[];
+
+  @override
+  Stream<PlayerStatus> get statusStream => status.stream;
+  @override
+  Stream<int?> get indexStream => index.stream;
+
+  @override
+  Future<void> load(List<Station> q, int idx) async {
+    queue = q;
+    i = idx;
+    log.add('load ${q[idx].id}');
+  }
+
+  @override
+  Future<void> play() async {
+    log.add('play');
+    status.add(PlayerStatus.loading);
+  }
+
+  @override
+  Future<void> pause() async {
+    log.add('pause');
+    status.add(PlayerStatus.paused);
+  }
+
+  @override
+  Future<void> stop() async {
+    log.add('stop');
+    status.add(PlayerStatus.idle);
+  }
+
+  @override
+  Future<void> next() async {
+    log.add('next');
+    if (i < queue.length - 1) {
+      i++;
+      index.add(i);
+      status.add(PlayerStatus.loading);
+    }
+  }
+
+  @override
+  Future<void> previous() async {
+    log.add('previous');
+    if (i > 0) {
+      i--;
+      index.add(i);
+    }
+  }
+
+  @override
+  Future<void> setVolume(double v) async {}
+
+  @override
+  Future<void> dispose() async {}
+}
+
+Future<Store> memoryStore([Map<String, Object> seed = const {}]) async {
+  SharedPreferences.setMockInitialValues(seed);
+  return Store.open();
+}
+
+/// Lets queued stream events reach their listeners.
+Future<void> flush() => Future<void>.delayed(Duration.zero);

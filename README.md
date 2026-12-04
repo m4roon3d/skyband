@@ -11,6 +11,13 @@ A calm, location-aware world radio player: a floating search dock and a bottom p
 
 No backend, no API keys, no build step: the whole app is the single static `index.html`.
 
+## Also on Android and in your browser toolbar
+
+- **Android app** (`mobile/`, Flutter): map explore, Featured, AIR, Saved/Log, search, background playback with lock-screen controls. Download the APK from the latest `android-v…` [release](https://github.com/m4roon3d/skyband/releases). See [mobile/README.md](mobile/README.md).
+- **Chrome & Edge extension** (`extension/`, MV3): a toolbar mini player (Featured, AIR, search, Saved, Log) that keeps playing after the popup closes, plus **Open full skyband**. Download the zip from the latest `extension-v…` release, unzip, then `chrome://extensions` or `edge://extensions` → Developer mode → Load unpacked.
+
+The web app is still a single `index.html`; the app and extension live in their own folders and don't change what GitHub Pages deploys.
+
 ## Run locally
 
 ```sh

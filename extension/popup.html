@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>skyband</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand"><img src="icons/icon-32.png" alt="" width="18" height="18"><span>skyband</span></div>
+      <button id="open-full" class="ghost" type="button" title="Open the full skyband map in a new tab">Open full skyband ↗</button>
+    </header>
+
+    <form id="search-form" class="search" autocomplete="off">
+      <input id="search-input" type="search" placeholder="Station or genre (try “AIR”)" aria-label="Search stations">
+    </form>
+
+    <nav class="tabs" role="tablist">
+      <button type="button" data-tab="featured" role="tab">Featured</button>
+      <button type="button" data-tab="air" role="tab">AIR</button>
+      <button type="button" data-tab="saved" role="tab">Saved</button>
+      <button type="button" data-tab="recent" role="tab">Log</button>
+      <button type="button" data-tab="search" role="tab" class="hidden">Results</button>
+    </nav>
+
+    <main id="list" class="list" aria-live="polite"></main>
+
+    <footer id="player" class="player hidden">
+      <div class="np">
+        <div id="np-name" class="np-name"></div>
+        <div id="np-sub" class="np-sub"></div>
+      </div>
+      <div class="controls">
+        <button id="btn-fav" type="button" class="icon" title="Save">♡</button>
+        <button id="btn-prev" type="button" class="icon" title="Previous">⏮</button>
+        <button id="btn-toggle" type="button" class="play" title="Play / pause">▶</button>
+        <button id="btn-next" type="button" class="icon" title="Next">⏭</button>
+      </div>
+      <div class="row">
+        <input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Volume">
+        <label class="skip"><input id="auto-skip" type="checkbox"> Auto-skip dead streams</label>
+      </div>
+    </footer>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
