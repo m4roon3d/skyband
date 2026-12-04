@@ -48,7 +48,7 @@ class MapScreen extends StatelessWidget {
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 if (!app.tourActive) const _TimeChip() else const SizedBox.shrink(),
                 const Spacer(),
-                const _ViewSwitcher(),
+                _ViewSwitcher(compact: app.tourActive),
               ]),
             ]),
           ),
@@ -167,7 +167,10 @@ class _TimeChip extends StatelessWidget {
 }
 
 class _ViewSwitcher extends StatelessWidget {
-  const _ViewSwitcher();
+  const _ViewSwitcher({this.compact = false});
+
+  /// Icons only, side by side: used while the tour card takes the top of the screen.
+  final bool compact;
 
   static IconData icon(MapView v) => switch (v) {
         MapView.globe => Icons.public,
@@ -180,6 +183,22 @@ class _ViewSwitcher extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final p = app.palette;
+    if (compact) {
+      return _Glass(
+        radius: 18,
+        padding: const EdgeInsets.all(3),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          for (final v in MapView.values)
+            IconButton(
+              tooltip: '${v.label} map',
+              isSelected: app.mapView == v,
+              style: IconButton.styleFrom(backgroundColor: app.mapView == v ? p.accent.withValues(alpha: 0.2) : Colors.transparent),
+              onPressed: () => AppScope.read(context).setMapView(v),
+              icon: Icon(icon(v), size: 19, color: app.mapView == v ? p.accent : p.muted),
+            ),
+        ]),
+      );
+    }
     return Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
       _Glass(
         radius: 18,

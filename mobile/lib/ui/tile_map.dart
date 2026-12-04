@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
 import 'common.dart';
-import 'globe.dart';
+import '../models/place.dart';
 
 /// Street and Satellite views: the same keyless Esri tiles as the web app.
 class TileMap extends StatefulWidget {
@@ -21,7 +21,13 @@ class _TileMapState extends State<TileMap> {
   bool _ready = false;
   int _seenMove = -1;
 
-  static double zoomFor(AppState app) => 3.2 + zoomForScope(app.scope) * 2.4;
+  static double zoomFor(AppState app) => switch (app.scope) {
+        Scope.nearby => 10,
+        Scope.city => 10,
+        Scope.region => 7,
+        Scope.country => 5,
+        Scope.world => 2.5,
+      };
 
   void _sync(AppState app) {
     if (!_ready || _seenMove == app.moveSeq) return;

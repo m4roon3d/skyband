@@ -33,11 +33,21 @@ class LandData {
   }
 }
 
+/// Globe zoom per scope: the whole globe stays in view, a little closer for local scopes.
 double zoomForScope(Scope s) => switch (s) {
-      Scope.nearby => 2.4,
-      Scope.city => 2.2,
-      Scope.region => 1.8,
-      Scope.country => 1.35,
+      Scope.nearby => 1.5,
+      Scope.city => 1.4,
+      Scope.region => 1.25,
+      Scope.country => 1.1,
+      Scope.world => 0.95,
+    };
+
+/// Flat-map zoom per scope.
+double flatZoomForScope(Scope s) => switch (s) {
+      Scope.nearby => 3.2,
+      Scope.city => 3.0,
+      Scope.region => 2.2,
+      Scope.country => 1.6,
       Scope.world => 1.0,
     };
 
@@ -68,6 +78,7 @@ class _GlobeMapState extends State<GlobeMap> with TickerProviderStateMixin {
   double _fromLng = 0, _fromLat = 0, _fromZoom = 1, _toLng = 0, _toLat = 0, _toZoom = 1;
   int _seenMove = -1;
   Scope? _seenScope;
+  Size? _size;
   double _zoomStart = 1;
   Offset? _lastFocal;
 
@@ -78,6 +89,12 @@ class _GlobeMapState extends State<GlobeMap> with TickerProviderStateMixin {
     _minute = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
     });
+  }
+
+  @override
+  void didUpdateWidget(GlobeMap old) {
+    super.didUpdateWidget(old);
+    if (old.flat != widget.flat) _centreFlat(AppScope.read(context));
   }
 
   @override
@@ -110,6 +127,7 @@ class _GlobeMapState extends State<GlobeMap> with TickerProviderStateMixin {
     _toLng = app.place.lng;
     _toLat = app.place.lat.clamp(-60.0, 60.0);
     _toZoom = zoomForScope(app.scope);
+    _centreFlat(app);
     if (first) {
       lng0 = _toLng;
       lat0 = _toLat;
@@ -117,8 +135,17 @@ class _GlobeMapState extends State<GlobeMap> with TickerProviderStateMixin {
       return;
     }
     _fly.forward(from: 0);
-    // Flat map: recentre on the new place.
-    flatOffset = Offset.zero;
+  }
+
+  /// Flat map: zoom for the scope and put the place in the middle of the visible area.
+  void _centreFlat(AppState app) {
+    final size = _size;
+    if (size == null) return;
+    flatZoom = flatZoomForScope(app.scope);
+    final e = Equirect(size: size, zoom: flatZoom);
+    final target = _area(size).center;
+    final at = e.project(app.place.lng, app.place.lat);
+    flatOffset = Equirect.clampOffset(size, flatZoom, target - at);
   }
 
   Rect _area(Size size) => Rect.fromLTRB(0, widget.topInset, size.width, size.height - widget.bottomInset);
@@ -161,9 +188,13 @@ class _GlobeMapState extends State<GlobeMap> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    _syncTo(app);
     return LayoutBuilder(builder: (context, c) {
       final size = Size(c.maxWidth, c.maxHeight);
+      if (_size != size) {
+        _size = size;
+        _centreFlat(app);
+      }
+      _syncTo(app);
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapUp: (d) => _onTap(d, size, app),
@@ -383,21 +414,25 @@ class _MapPainter extends CustomPainter {
     }
     canvas.drawPath(land, Paint()..color = p.land);
     if (shading) {
-      // Night: for each column, shade from the terminator to the dark pole.
+      // Night: one smooth shape from the terminator line to the dark pole.
       final sun = subsolarPoint(now);
-      final night = Path();
       final dec = sun.lat * math.pi / 180;
-      const step = 2.0;
-      for (var lng = -180.0; lng < 180; lng += step) {
-        final h = (lng + step / 2 - sun.lng) * math.pi / 180;
-        final tanDec = math.tan(dec.abs() < 0.001 ? 0.001 : dec);
+      final tanDec = math.tan(dec.abs() < 0.001 ? 0.001 : dec);
+      final night = Path();
+      const step = 1.0;
+      for (var lng = -180.0; lng <= 180; lng += step) {
+        final h = (lng - sun.lng) * math.pi / 180;
         final termLat = math.atan(-math.cos(h) / tanDec) * 180 / math.pi;
-        final a = e.project(lng, 0).dx, b = e.project(lng + step, 0).dx;
-        // Night is south of the terminator when the sun is north (dec > 0), and vice versa.
-        final top = dec > 0 ? e.project(lng, termLat).dy : e.project(lng, 90).dy;
-        final bottom = dec > 0 ? e.project(lng, -90).dy : e.project(lng, termLat).dy;
-        night.addRect(Rect.fromLTRB(a, top, b + 0.5, bottom));
+        final pt = e.project(lng, termLat);
+        lng == -180 ? night.moveTo(pt.dx, pt.dy) : night.lineTo(pt.dx, pt.dy);
       }
+      // Close round the pole that is in darkness (south when the sun is north of the equator).
+      final pole = dec > 0 ? -90.0 : 90.0;
+      final a = e.project(180, pole), b = e.project(-180, pole);
+      night
+        ..lineTo(a.dx, a.dy)
+        ..lineTo(b.dx, b.dy)
+        ..close();
       canvas.drawPath(night, Paint()..color = p.night.withValues(alpha: p.nightOpacity));
     }
     _paintDots(canvas, (lng, lat) => e.project(lng, lat));
