@@ -39,7 +39,10 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none
           working-directory: mobile
-          script: flutter test integration_test/streaming_test.dart -d emulator-5554 --reporter expanded 2>&1 | tee /tmp/device.log; grep -a "SB|" /tmp/device.log > /tmp/sb.log || true; exit ${PIPESTATUS[0]}
+          script: flutter test integration_test/streaming_test.dart -d emulator-5554 --reporter expanded > /tmp/device.log 2>&1
       - name: Timeline
         if: always()
-        run: cat /tmp/sb.log || true
+        run: |
+          grep -a "SB|" /tmp/device.log || true
+          echo "---- tail ----"
+          tail -60 /tmp/device.log || true
