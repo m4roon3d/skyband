@@ -39,7 +39,7 @@ class DiscoverScreen extends StatelessWidget {
                     const SizedBox(width: 14),
                     Icon(Icons.search, color: p.muted, size: 20),
                     const SizedBox(width: 10),
-                    Text('City, station, genre, or “AIR”', style: TextStyle(color: p.muted, fontSize: 14)),
+                    Expanded(child: Text('City, station, genre, or “AIR”', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.muted, fontSize: 14))),
                   ]),
                 ),
               ),

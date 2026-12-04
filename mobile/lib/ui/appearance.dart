@@ -22,8 +22,10 @@ class AppearanceScreen extends StatelessWidget {
         );
     Widget switchRow(String title, String sub, bool value, ValueChanged<bool> onChanged, {Key? key}) => Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Container(
-            decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: p.line)),
+          child: Material(
+            color: p.surface,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: p.line)),
+            clipBehavior: Clip.antiAlias,
             child: SwitchListTile(
               key: key,
               value: value,

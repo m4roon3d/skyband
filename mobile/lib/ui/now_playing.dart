@@ -32,7 +32,9 @@ class NowPlayingScreen extends StatelessWidget {
       body: Container(
         decoration: BoxDecoration(gradient: RadialGradient(center: const Alignment(0, -1.1), radius: 1.2, colors: [p.artTint, p.bg])),
         child: SafeArea(
-          child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
+          child: Material(
+            type: MaterialType.transparency,
+            child: ListView(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), children: [
             Row(children: [
               IconButton(tooltip: 'Close', onPressed: () => Navigator.of(context).pop(), icon: Icon(Icons.keyboard_arrow_down, color: p.text, size: 30)),
               Expanded(
@@ -164,6 +166,7 @@ class NowPlayingScreen extends StatelessWidget {
                 label: const Text('Station website'),
               ),
           ]),
+          ),
         ),
       ),
     );

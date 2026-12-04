@@ -33,9 +33,13 @@ void main() {
     expect(find.text('World Tour'), findsOneWidget);
     expect(find.text('Spin'), findsOneWidget);
     expect(find.text('Follow the Night'), findsOneWidget);
-    for (final s in ['Nearby', 'City', 'State', 'Country', 'World']) {
+    for (final s in ['Nearby', 'City', 'State']) {
       expect(find.text(s), findsWidgets, reason: s);
     }
+    // Country and World are further along the scrollable scope row.
+    await tester.drag(find.text('State'), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('World'), findsOneWidget);
     for (final v in ['Globe', 'Flat', 'Street', 'Satellite']) {
       expect(find.text(v), findsOneWidget, reason: v);
     }

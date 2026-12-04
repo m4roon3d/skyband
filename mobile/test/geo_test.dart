@@ -91,7 +91,8 @@ void main() {
       final t = localTimeAt(p, DateTime.utc(2026, 12, 4, 15, 30));
       expect(t.estimated, isTrue);
       expect(t.hour, 21);
-      expect(t.period, 'Late Night');
+      expect(t.period, 'Evening'); // 9 PM is still Evening, as on the web
+      expect(const LocalTime(23, 0, false).period, 'Late Night');
       expect(t.label, '9:30 PM');
       expect(const LocalTime(7, 0, false).period, 'Morning');
       expect(const LocalTime(12, 5, false).label, '12:05 PM');

@@ -301,6 +301,7 @@ void main() {
       expect(s.alarmAt, DateTime(2026, 12, 5, 6, 30));
       clock = DateTime(2026, 12, 5, 6, 31);
       s.alarmTick();
+      await flush();
       expect(s.alarmAt, isNull);
       expect(player.log, contains('play'));
 
