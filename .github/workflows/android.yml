@@ -43,11 +43,6 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Test
         run: flutter test
-      - name: Screenshots (temporary, for layout review)
-        continue-on-error: true
-        run: |
-          flutter test --tags screens --run-skipped --update-goldens test/screens/ || true
-          for f in test/screens/out/*.png; do echo "BEGIN-PNG $f"; base64 -w0 "$f"; echo; echo "END-PNG"; done
       - name: Release signing key (from repository secrets, if set)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

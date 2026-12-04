@@ -134,7 +134,10 @@ class _GlobeMapState extends State<GlobeMap> with TickerProviderStateMixin {
       zoom = _toZoom;
       return;
     }
-    _fly.forward(from: 0);
+    // Start the flight after this frame: animating during build is not allowed.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fly.forward(from: 0);
+    });
   }
 
   /// Flat map: zoom for the scope and put the place in the middle of the visible area.

@@ -122,4 +122,23 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
   });
+
+  testWidgets('the drawn globe and flat map animate a move without errors', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final state = AppState(api: FakeApi(), player: FakePlayer(), store: await memoryStore(), clock: () => DateTime(2026, 12, 4, 21));
+    await tester.pumpWidget(SkybandApp(state: state));
+    await state.init();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('spin')));
+    await tester.pumpAndSettle();
+    expect(state.place.city, isNot('Bengaluru'));
+    state.setMapView(MapView.flat);
+    await tester.pumpAndSettle();
+    await state.spin();
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
 }
