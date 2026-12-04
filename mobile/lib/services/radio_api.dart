@@ -75,6 +75,13 @@ class RadioBrowserApi implements RadioApi {
         queries.add({'geo_lat': '${place.lat}', 'geo_long': '${place.lng}', 'geo_distance': '150000', 'limit': '150'});
         if (cc.isNotEmpty) queries.add({'countrycode': cc, 'name': place.city});
         if (cc.isNotEmpty && place.region.isNotEmpty) queries.add({'countrycode': cc, 'state': place.region, 'limit': '60'});
+      case Scope.city:
+        if (cc.isNotEmpty) {
+          queries.add({'countrycode': cc, 'name': place.city});
+          queries.add({'countrycode': cc, 'tag': place.city.toLowerCase(), 'limit': '60'});
+          queries.add({'countrycode': cc, 'state': place.city, 'limit': '60'});
+        }
+        queries.add({'geo_lat': '${place.lat}', 'geo_long': '${place.lng}', 'geo_distance': '40000', 'limit': '100'});
       case Scope.region:
         if (cc.isNotEmpty && place.region.isNotEmpty) queries.add({'countrycode': cc, 'state': place.region});
         if (cc.isNotEmpty) queries.add({'countrycode': cc, 'name': place.city});

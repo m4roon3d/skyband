@@ -2,11 +2,15 @@
 
 Native skyband app. The web app at the repo root stays the main site; this is its phone sibling.
 
-- **Explore:** dark map (tap anywhere to tune), Nearby / State / Country / World, Near me, Spin, band filters, Best.
-- **Featured** and **AIR (All India Radio)** tabs, the same catalogue and AIR rules as the web app.
-- **Library:** Saved stations and the listening Log.
-- **Search:** station names and genres worldwide, "Fly to" a typed place, `AIR` / `akashvani` jumps to AIR.
-- **Player:** background playback with notification, lock-screen and headset controls (just_audio + just_audio_background), auto-skip of dead streams after 12 s, sleep timer, share link that opens in the web app.
+Map-first, like the web app: the map *is* the home screen.
+
+- **Map:** native **Globe** (orthographic, Natural Earth 110m outlines bundled in `assets/`) and **Flat** maps with live day/night shading, station dots coloured by signal, dashed flight arcs, drag to spin, pinch to zoom, tap to tune. **Street** and **Satellite** use the same keyless Esri tiles as the web app.
+- **Journeys:** World Tour (45 s per stop, Stay here / Next stop / End tour, route trail, prefers countries you haven't stamped), Spin the Globe, Follow the Night, Golden Hour, Moods.
+- **Station sheet:** Nearby / City / State / Country / World, Best, Featured, filters (band, sort, genre, match the hour).
+- **Discover:** search, Featured, All India Radio, 8 mood stations, Quick hop cities.
+- **Now Playing:** track names (SomaFM, KEXP), signal, Save, Share, sleep timer, wake-up alarm, ambient mixer (Soft Rain, Vinyl Warmth, Night Hum, synthesised on the phone), auto-skip.
+- **Library:** World Passport, listening stats, Saved and Log. **Appearance:** Midnight, Daylight, Aurora and Saffron themes, follow day and night, 5 app fonts, default map view, shading on/off.
+- Background playback with notification, lock-screen and headset controls; the last station is remembered and never autoplayed.
 
 ## Build
 

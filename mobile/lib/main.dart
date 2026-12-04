@@ -3,15 +3,23 @@ import 'dart:async';
 import 'package:geolocator/geolocator.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:timezone/data/latest.dart' as tzdata;
 
 import 'app.dart';
+import 'geo/astro.dart';
+import 'services/ambient.dart';
+import 'services/now_playing.dart';
 import 'services/player.dart';
 import 'services/radio_api.dart';
 import 'services/store.dart';
 import 'state/app_state.dart';
+import 'ui/globe.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  tzdata.initializeTimeZones();
+  markTimeZonesReady();
+  await LandData.load();
   await JustAudioBackground.init(
     androidNotificationChannelId: 'io.github.m4roon3d.skyband.playback',
     androidNotificationChannelName: 'skyband playback',
@@ -22,6 +30,8 @@ Future<void> main() async {
     player: JustAudioRadioPlayer(),
     store: await Store.open(),
     locate: deviceLocation,
+    ambient: AudioplayersMixer(),
+    nowPlaying: NowPlayingClient(),
   );
   runApp(SkybandApp(state: state));
   unawaited(state.init());

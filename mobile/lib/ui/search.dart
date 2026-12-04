@@ -1,8 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../data/catalogue.dart';
 import '../state/app_state.dart';
 import 'common.dart';
-import 'theme.dart';
+import 'lists.dart';
+
+Future<void> openSearch(BuildContext context) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SearchScreen()));
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -16,8 +20,6 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _placeBusy = false;
   bool _placeMissed = false;
 
-  static const moods = ['jazz', 'lofi', 'classical', 'news', 'ambient', 'bollywood', 'kannada', 'rock', 'electronic', 'chill'];
-
   @override
   void dispose() {
     _ctrl.dispose();
@@ -27,8 +29,9 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _submit(String q) async {
     final app = AppScope.read(context);
     if (AppState.isAirShortcut(q)) {
-      app.setTab(2);
-      Navigator.of(context).pop();
+      final nav = Navigator.of(context);
+      nav.pop();
+      await openAir(nav.context);
       return;
     }
     setState(() => _placeMissed = false);
@@ -45,32 +48,34 @@ class _SearchScreenState extends State<SearchScreen> {
       _placeBusy = false;
       _placeMissed = !ok;
     });
-    if (ok) {
-      app.setTab(0);
-      nav.pop();
-    }
+    if (ok) nav.pop();
   }
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+    final p = app.palette;
     final q = _ctrl.text.trim();
     return Scaffold(
+      backgroundColor: p.bg,
       appBar: AppBar(
+        backgroundColor: p.bg,
+        foregroundColor: p.text,
         titleSpacing: 0,
         title: TextField(
           key: const Key('search-field'),
           controller: _ctrl,
           autofocus: true,
           textInputAction: TextInputAction.search,
-          style: const TextStyle(fontSize: 16),
-          decoration: const InputDecoration(hintText: 'City, station or genre (try "AIR")', border: InputBorder.none),
+          style: TextStyle(fontSize: 16, color: p.text),
+          decoration: InputDecoration(hintText: 'City, station or genre (try "AIR")', hintStyle: TextStyle(color: p.muted), border: InputBorder.none),
           onChanged: (_) => setState(() {}),
           onSubmitted: _submit,
         ),
         actions: [
           if (q.isNotEmpty)
             IconButton(
+              tooltip: 'Clear',
               icon: const Icon(Icons.close),
               onPressed: () {
                 _ctrl.clear();
@@ -85,36 +90,39 @@ class _SearchScreenState extends State<SearchScreen> {
           if (q.length >= 3 && !AppState.isAirShortcut(q))
             ListTile(
               leading: _placeBusy
-                  ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Sky.orange))
-                  : const Icon(Icons.travel_explore, color: Sky.orange),
-              title: Text('Fly to "$q"'),
+                  ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: p.accent))
+                  : Icon(Icons.travel_explore, color: p.accent),
+              title: Text('Fly to "$q"', style: TextStyle(color: p.text)),
               subtitle: Text(_placeMissed ? 'Couldn’t find that place' : 'Tune to stations around that place',
-                  style: TextStyle(color: _placeMissed ? Sky.rose : Sky.muted, fontSize: 12)),
+                  style: TextStyle(color: _placeMissed ? p.rose : p.muted, fontSize: 12)),
               onTap: _placeBusy ? null : _goPlace,
             ),
           if (q.isNotEmpty && AppState.isAirShortcut(q))
             ListTile(
-              leading: const Icon(Icons.radio, color: Sky.orange),
-              title: const Text('Open All India Radio'),
+              leading: Icon(Icons.radio, color: p.accent),
+              title: Text('Open All India Radio', style: TextStyle(color: p.text)),
               onTap: () => _submit(q),
             ),
           if (app.searchQuery.isEmpty || q.isEmpty)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final m in moods)
+            Expanded(
+              child: ListView(padding: const EdgeInsets.all(16), children: [
+                Text('Moods', style: TextStyle(color: p.muted, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                MoodGrid(onPicked: () => Navigator.of(context).pop()),
+                const SizedBox(height: 18),
+                Text('Genres', style: TextStyle(color: p.muted, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final g in knownGenres)
                     ActionChip(
-                      label: Text(m),
+                      label: Text(g),
                       onPressed: () {
-                        _ctrl.text = m;
-                        _submit(m);
+                        _ctrl.text = g;
+                        _submit(g);
                       },
                     ),
-                ],
-              ),
+                ]),
+              ]),
             )
           else
             Expanded(

@@ -4,22 +4,73 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../data/catalogue.dart';
+import '../geo/astro.dart';
+import '../geo/projection.dart';
 import '../models/place.dart';
 import '../models/station.dart';
+import '../services/ambient.dart';
+import '../services/now_playing.dart';
 import '../services/player.dart';
 import '../services/radio_api.dart';
 import '../services/store.dart';
+import '../ui/theme.dart';
 
 enum LoadStatus { idle, loading, ready, error }
 
 enum BandFilter { all, fm, am, web }
 
+enum SortMode { smart, likely, popular, hifi, closest }
+
+enum MapView { globe, flat, street, satellite }
+
+extension SortLabel on SortMode {
+  String get label => switch (this) {
+        SortMode.smart => 'Smart',
+        SortMode.likely => 'Most likely',
+        SortMode.popular => 'Popular',
+        SortMode.hifi => 'Hi-Fi',
+        SortMode.closest => 'Closest',
+      };
+}
+
+extension MapViewLabel on MapView {
+  String get label => switch (this) {
+        MapView.globe => 'Globe',
+        MapView.flat => 'Flat',
+        MapView.street => 'Street',
+        MapView.satellite => 'Satellite',
+      };
+}
+
 typedef Locator = Future<({double lat, double lng})?> Function();
+
+class PassportStamp {
+  const PassportStamp(this.country, this.countryCode);
+  final String country;
+  final String countryCode;
+  Map<String, String> toJson() => {'country': country, 'countryCode': countryCode};
+}
+
+class StationStat {
+  const StationStat(this.name, this.seconds);
+  final String name;
+  final int seconds;
+}
 
 /// Everything the UI shows lives here. Plain ChangeNotifier, no extra state package.
 class AppState extends ChangeNotifier {
-  AppState({required this.api, required this.player, required this.store, this.locate, Random? random})
-      : _random = random ?? Random() {
+  AppState({
+    required this.api,
+    required this.player,
+    required this.store,
+    this.locate,
+    this.ambient,
+    NowPlayingClient? nowPlaying,
+    Random? random,
+    DateTime Function()? clock,
+  })  : _random = random ?? Random(),
+        _now = clock ?? DateTime.now,
+        _nowPlaying = nowPlaying {
     _subs.add(player.statusStream.listen(_onStatus));
     _subs.add(player.indexStream.listen(_onIndex));
   }
@@ -28,27 +79,133 @@ class AppState extends ChangeNotifier {
   final RadioPlayer player;
   final Store store;
   final Locator? locate;
+  final AmbientMixer? ambient;
+  final NowPlayingClient? _nowPlaying;
   final Random _random;
+  final DateTime Function() _now;
   final _subs = <StreamSubscription<Object?>>[];
 
   static const stallLimit = Duration(seconds: 12);
+  static const tourStopSeconds = 45;
   static const webAppUrl = 'https://m4roon3d.github.io/skyband/';
 
-  // Bottom navigation: 0 Explore, 1 Featured, 2 AIR, 3 Library
+  DateTime now() => _now();
+
+  // ---------------------------------------------------------------- navigation
+  /// Bottom navigation: 0 Map, 1 Discover, 2 Library.
   int tab = 0;
 
   void setTab(int i) {
     tab = i;
-    if (i == 2) unawaited(loadAir());
     notifyListeners();
   }
 
-  // Place + scope
+  // ---------------------------------------------------------------- appearance
+  String themeId = 'midnight';
+  bool followSun = false;
+  String fontId = 'modern';
+  MapView mapView = MapView.globe;
+  bool shading = true;
+
+  SkyPalette get palette {
+    if (followSun) {
+      final h = now().hour;
+      return h >= 6 && h < 18 ? daylight : midnight;
+    }
+    return paletteById(themeId);
+  }
+
+  FontChoice get font => fontById(fontId);
+
+  void setTheme(String id) {
+    themeId = id;
+    followSun = false;
+    unawaited(store.setString('skyband_theme', id));
+    unawaited(store.setBool('skyband_follow_sun', false));
+    notifyListeners();
+  }
+
+  void setFollowSun(bool v) {
+    followSun = v;
+    unawaited(store.setBool('skyband_follow_sun', v));
+    notifyListeners();
+  }
+
+  void setFont(String id) {
+    fontId = id;
+    unawaited(store.setString('skyband_font', id));
+    notifyListeners();
+  }
+
+  void setMapView(MapView v) {
+    mapView = v;
+    notifyListeners();
+  }
+
+  MapView get defaultMapView =>
+      MapView.values.firstWhere((v) => v.name == store.getString('skyband_map_view'), orElse: () => MapView.globe);
+
+  void setDefaultMapView(MapView v) {
+    unawaited(store.setString('skyband_map_view', v.name));
+    mapView = v;
+    notifyListeners();
+  }
+
+  void setShading(bool v) {
+    shading = v;
+    unawaited(store.setBool('skyband_shading', v));
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- place + scope
   Place place = anchorPlaces.first;
   Scope scope = Scope.nearby;
-  BandFilter band = BandFilter.all;
 
-  // Lists
+  /// Where the last move came from: the map draws a flight arc from here.
+  Place? flightFrom;
+
+  /// Bumps on every move so the map animates once per move.
+  int moveSeq = 0;
+
+  LocalTime get localTime => localTimeAt(place, now());
+
+  // ---------------------------------------------------------------- filters
+  BandFilter band = BandFilter.all;
+  String genre = 'all';
+  SortMode sort = SortMode.smart;
+  bool vibe = false;
+
+  bool get filtersActive => band != BandFilter.all || genre != 'all' || sort != SortMode.smart || vibe;
+
+  void setBand(BandFilter b) {
+    band = b;
+    notifyListeners();
+  }
+
+  void setGenre(String g) {
+    genre = g;
+    notifyListeners();
+  }
+
+  void setSort(SortMode s) {
+    sort = s;
+    notifyListeners();
+  }
+
+  void setVibe(bool v) {
+    vibe = v;
+    notifyListeners();
+  }
+
+  void resetFilters() {
+    band = BandFilter.all;
+    genre = 'all';
+    sort = SortMode.smart;
+    vibe = false;
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- lists
   List<Station> stations = const [];
   LoadStatus stationsStatus = LoadStatus.idle;
   List<Station> air = const [];
@@ -60,21 +217,46 @@ class AppState extends ChangeNotifier {
   List<Station> recent = const [];
   List<Station> get featured => featuredStations;
 
-  // Player
+  /// Moods load into the station sheet worldwide; this names the mood while it's showing.
+  Mood? activeMood;
+
+  // ---------------------------------------------------------------- player
   Station? current;
   List<Station> queue = const [];
   PlayerStatus status = PlayerStatus.idle;
   final Set<String> failed = {};
+  final Set<String> verified = {};
   bool autoSkip = true;
   DateTime? sleepAt;
-  String? message; // one-shot toast text, cleared by the UI
+  String? nowPlayingText;
+  String? message;
   Timer? _stallTimer;
   Timer? _sleepTimer;
+  Timer? _statsTimer;
+  Timer? _npTimer;
   int _loadSeq = 0;
   bool _disposed = false;
 
   bool get isPlaying => status == PlayerStatus.playing;
   bool get isBusy => status == PlayerStatus.loading;
+
+  // ---------------------------------------------------------------- tour
+  bool tourActive = false;
+  int tourSecondsLeft = tourStopSeconds;
+  List<Place> tourRoute = const [];
+  Timer? _tourTimer;
+
+  // ---------------------------------------------------------------- passport + stats
+  List<PassportStamp> passport = const [];
+  int statsTotal = 0;
+  Map<String, int> statsDays = {};
+  Map<String, StationStat> statsStations = {};
+  Map<String, int> statsCountries = {};
+
+  // ---------------------------------------------------------------- alarm + ambient
+  DateTime? alarmAt;
+  Timer? _alarmTimer;
+  final Map<AmbientLayer, double> ambientLevels = {for (final l in AmbientLayer.values) l: 0};
 
   Future<void> init() async {
     favorites = store.favorites;
@@ -82,34 +264,61 @@ class AppState extends ChangeNotifier {
     autoSkip = store.autoSkip;
     place = store.lastPlace ?? anchorPlaces.first;
     scope = store.lastScope;
-    current = store.lastStation; // shown in the mini player, never autoplayed
+    current = store.lastStation; // shown in the player bar, never autoplayed
+    themeId = store.getString('skyband_theme') ?? 'midnight';
+    followSun = store.getBool('skyband_follow_sun') ?? false;
+    fontId = store.getString('skyband_font') ?? 'modern';
+    shading = store.getBool('skyband_shading') ?? true;
+    mapView = defaultMapView;
+    _loadPassport();
+    _loadStats();
+    final a = store.getInt('skyband_alarm');
+    if (a != null) _armAlarm(DateTime.fromMillisecondsSinceEpoch(a));
     notifyListeners();
     await loadStations();
   }
 
+  // ---------------------------------------------------------------- station list
   List<Station> filtered(List<Station> list) {
-    final out = band == BandFilter.all
-        ? [...list]
-        : list.where((s) => s.band.name == band.name).toList();
+    var out = band == BandFilter.all ? [...list] : list.where((s) => s.band.name == band.name).toList();
+    if (genre != 'all') {
+      final g = genre.toLowerCase();
+      out = out.where((s) => '${s.tags} ${s.language} ${s.name}'.toLowerCase().contains(g)).toList();
+    }
+    final vibeTags = vibe ? localTime.vibeTags : const <String>[];
+    double dist(Station s) => s.hasGeo ? angularDistance(place.lng, place.lat, s.lng!, s.lat!) : 999;
+    int smart(Station s) {
+      var r = s.reliability;
+      final t = '${s.tags} ${s.name}'.toLowerCase();
+      if (vibeTags.any(t.contains)) r += 18;
+      if (s.band != Band.web) r += 8;
+      return r;
+    }
+
+    int failedRank(Station s) => failed.contains(s.id) ? 1 : 0;
     out.sort((a, b) {
-      final fa = failed.contains(a.id) ? 1 : 0, fb = failed.contains(b.id) ? 1 : 0;
-      if (fa != fb) return fa - fb;
-      return b.reliability - a.reliability != 0 ? b.reliability - a.reliability : b.clicks - a.clicks;
+      final f = failedRank(a) - failedRank(b);
+      if (f != 0) return f;
+      return switch (sort) {
+        SortMode.smart => smart(b) - smart(a) != 0 ? smart(b) - smart(a) : b.clicks - a.clicks,
+        SortMode.likely => b.reliability - a.reliability,
+        SortMode.popular => (b.clicks + b.votes) - (a.clicks + a.votes),
+        SortMode.hifi => b.bitrate - a.bitrate != 0 ? b.bitrate - a.bitrate : b.reliability - a.reliability,
+        SortMode.closest => dist(a).compareTo(dist(b)),
+      };
     });
     return out;
   }
 
-  void setBand(BandFilter b) {
-    band = b;
-    notifyListeners();
-  }
+  List<Station> get visibleStations => filtered(stations);
 
-  Future<void> loadStations() async {
+  Future<void> loadStations({bool autoPlay = false}) async {
     final seq = ++_loadSeq;
     stationsStatus = LoadStatus.loading;
     notifyListeners();
     try {
-      final res = await api.stationsFor(place, scope);
+      final mood = activeMood;
+      final res = mood != null ? await api.byTag(mood.tag) : await api.stationsFor(place, scope);
       if (seq != _loadSeq || _disposed) return;
       stations = res;
       stationsStatus = LoadStatus.ready;
@@ -119,25 +328,36 @@ class AppState extends ChangeNotifier {
       stationsStatus = LoadStatus.error;
     }
     notifyListeners();
+    if (autoPlay) await playBest();
+  }
+
+  Future<void> playBest() async {
+    final list = visibleStations.where((s) => !failed.contains(s.id)).toList();
+    if (list.isNotEmpty) await playFrom(list, list.first);
   }
 
   Future<void> setScope(Scope s) async {
-    if (s == scope && stationsStatus != LoadStatus.error) return;
+    if (s == scope && stationsStatus != LoadStatus.error && activeMood == null) return;
     scope = s;
+    activeMood = null;
     unawaited(store.setLastScope(s));
     await loadStations();
   }
 
-  Future<void> setPlace(Place p, {Scope? withScope}) async {
+  Future<void> setPlace(Place p, {Scope? withScope, bool autoPlay = false, bool arc = true}) async {
+    if (arc && angularDistance(place.lng, place.lat, p.lng, p.lat) > 0.5) flightFrom = place;
     place = p;
+    activeMood = null;
+    moveSeq++;
     if (withScope != null) scope = withScope;
     unawaited(store.setLastPlace(p));
     unawaited(store.setLastScope(scope));
-    await loadStations();
+    await loadStations(autoPlay: autoPlay);
   }
 
   /// Tapping the map: tune to that spot, named by reverse geocoding when possible.
   Future<void> tuneTo(double lat, double lng) async {
+    stopTour(silent: true);
     final named = await api.reverseGeocode(lat, lng);
     await setPlace(named ?? Place(city: 'Dropped pin', lat: lat, lng: lng), withScope: Scope.nearby);
   }
@@ -148,19 +368,115 @@ class AppState extends ChangeNotifier {
     final pos = await l();
     if (pos == null) {
       _toast('Location unavailable. Tap the map to pick a place instead.');
+      notifyListeners();
       return false;
     }
     await tuneTo(pos.lat, pos.lng);
     return true;
   }
 
-  Future<void> spin() async {
-    final pool = anchorPlaces.where((p) => p.city != place.city).toList();
-    final p = pool[_random.nextInt(pool.length)];
-    _toast('Spun to ${p.city}');
-    await setPlace(p, withScope: Scope.nearby);
+  // ---------------------------------------------------------------- journeys (same rules as the web app)
+  /// Prefers a country not yet in the passport, and never the one you're in.
+  Place pickDestination() {
+    final here = place.country;
+    final others = anchorPlaces.where((p) => p.city != place.city).toList();
+    final stamped = passport.map((c) => c.country.toLowerCase()).toSet();
+    final fresh = others.where((p) => p.country != here && !stamped.contains(p.country.toLowerCase())).toList();
+    final abroad = others.where((p) => p.country != here).toList();
+    final pool = fresh.isNotEmpty ? fresh : (abroad.isNotEmpty ? abroad : others);
+    return pool.isEmpty ? anchorPlaces.first : pool[_random.nextInt(pool.length)];
   }
 
+  Future<void> spin() async {
+    stopTour(silent: true);
+    final p = pickDestination();
+    _toast('Landed in ${p.city}, ${p.country}');
+    await setPlace(p, withScope: Scope.city);
+  }
+
+  Place _pickWhere(bool Function(int hour) test) {
+    final pool = anchorPlaces.where((p) => test(localTimeAt(p, now()).hour)).toList();
+    final from = pool.isNotEmpty ? pool : anchorPlaces;
+    return from[_random.nextInt(from.length)];
+  }
+
+  Future<void> followTheNight() async {
+    stopTour(silent: true);
+    final p = _pickWhere((h) => h >= 21 || h < 5);
+    vibe = true;
+    _toast('Follow the Night → ${p.city} (${localTimeAt(p, now()).label})');
+    await setPlace(p, withScope: Scope.city, autoPlay: true);
+  }
+
+  Future<void> goldenHour() async {
+    stopTour(silent: true);
+    final p = _pickWhere((h) => (h >= 5 && h <= 8) || (h >= 16 && h <= 19));
+    _toast('Golden Hour → ${p.city} (${localTimeAt(p, now()).label})');
+    await setPlace(p, withScope: Scope.city, autoPlay: true);
+  }
+
+  Future<void> quickHop(Place p) async {
+    stopTour(silent: true);
+    tab = 0;
+    await setPlace(p, withScope: Scope.city);
+  }
+
+  Future<void> tuneMood(Mood m) async {
+    stopTour(silent: true);
+    activeMood = m;
+    tab = 0;
+    _toast('${m.label} mood · worldwide');
+    await loadStations(autoPlay: true);
+  }
+
+  void clearMood() {
+    if (activeMood == null) return;
+    activeMood = null;
+    unawaited(loadStations());
+  }
+
+  // ---------------------------------------------------------------- World Tour
+  Future<void> startTour() async {
+    if (tourActive) return;
+    tourActive = true;
+    tourRoute = [place];
+    tab = 0;
+    notifyListeners();
+    _tourTimer?.cancel();
+    _tourTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      tourSecondsLeft--;
+      if (tourSecondsLeft <= 0) {
+        unawaited(nextTourStop());
+      } else {
+        notifyListeners();
+      }
+    });
+    await nextTourStop();
+  }
+
+  Future<void> nextTourStop() async {
+    if (!tourActive) return;
+    tourSecondsLeft = tourStopSeconds;
+    final next = pickDestination();
+    tourRoute = [...tourRoute, next];
+    _toast('World Tour → ${next.city}, ${next.country}');
+    await setPlace(next, withScope: Scope.city, autoPlay: true);
+  }
+
+  /// [stopAudio]: End tour also pauses the radio; Stay here keeps it playing.
+  void stopTour({bool silent = false, bool stopAudio = false}) {
+    if (!tourActive) return;
+    tourActive = false;
+    _tourTimer?.cancel();
+    _tourTimer = null;
+    if (stopAudio) unawaited(player.pause());
+    if (!silent) _toast(stopAudio ? 'World Tour ended' : 'Staying in ${place.city}');
+    notifyListeners();
+  }
+
+  int get tourStopNumber => max(1, tourRoute.length - 1);
+
+  // ---------------------------------------------------------------- AIR + search
   Future<void> loadAir({bool force = false}) async {
     if (airStatus == LoadStatus.loading) return;
     if (airStatus == LoadStatus.ready && !force) return;
@@ -178,7 +494,7 @@ class AppState extends ChangeNotifier {
   static final _airShortcut = RegExp(r'^(air|a{1,2}kashvani|all\s*india\s*radio|vividh\s*bharati|prasar\s*bharati)$', caseSensitive: false);
   static bool isAirShortcut(String q) => _airShortcut.hasMatch(q.trim());
 
-  /// Station search. A place name moves the map; otherwise names and tags worldwide.
+  /// Station search: names and tags worldwide.
   Future<void> search(String q) async {
     searchQuery = q.trim();
     if (searchQuery.isEmpty) {
@@ -199,17 +515,23 @@ class AppState extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  /// Flies to a typed place. Returns false when the text isn't a place.
+  /// Flies to a typed place (built-in cities first, then the geocoder). False when it isn't a place.
   Future<bool> goToPlace(String q) async {
-    final hit = await api.geocode(q.trim());
+    final query = q.trim().toLowerCase();
+    Place? hit;
+    for (final p in anchorPlaces) {
+      if (p.city.toLowerCase() == query) hit = p;
+    }
+    hit ??= await api.geocode(q.trim());
     if (hit == null) return false;
+    stopTour(silent: true);
+    tab = 0;
     _toast('Tuned: ${hit.city}${hit.country.isEmpty ? '' : ', ${hit.country}'}');
-    await setPlace(hit, withScope: Scope.nearby);
+    await setPlace(hit, withScope: Scope.city);
     return true;
   }
 
-  // --- Playback ---
-
+  // ---------------------------------------------------------------- playback
   /// Plays [s] with [list] as the next/previous queue (so lock-screen skip stays in the same list).
   Future<void> playFrom(List<Station> list, Station s) async {
     final base = list.contains(s) ? list : [s, ...list];
@@ -218,6 +540,7 @@ class AppState extends ChangeNotifier {
     queue = base.sublist(start, min(base.length, start + 100));
     current = s;
     status = PlayerStatus.loading;
+    nowPlayingText = null;
     _remember(s);
     notifyListeners();
     await player.load(queue, queue.indexOf(s));
@@ -226,7 +549,10 @@ class AppState extends ChangeNotifier {
 
   Future<void> togglePlay() async {
     final c = current;
-    if (c == null) return;
+    if (c == null) {
+      await playBest();
+      return;
+    }
     if (isPlaying || isBusy) {
       await player.pause();
     } else if (queue.isEmpty || !queue.contains(c)) {
@@ -244,6 +570,7 @@ class AppState extends ChangeNotifier {
     final s = queue[i];
     if (s == current) return;
     current = s;
+    nowPlayingText = null;
     _remember(s);
     notifyListeners();
   }
@@ -258,6 +585,14 @@ class AppState extends ChangeNotifier {
       _fail(c, 'offline');
     } else if (s == PlayerStatus.playing && c != null) {
       failed.remove(c.id);
+      verified.add(c.id);
+      _stamp(c);
+      _startStats();
+      _startNowPlaying(c);
+    }
+    if (s != PlayerStatus.playing) {
+      _statsTimer?.cancel();
+      _statsTimer = null;
     }
     if (!_disposed) notifyListeners();
   }
@@ -265,6 +600,7 @@ class AppState extends ChangeNotifier {
   void _fail(Station s, String why) {
     if (current != s) return;
     failed.add(s.id);
+    verified.remove(s.id);
     final i = queue.indexOf(s);
     final canSkip = autoSkip && i >= 0 && i < queue.length - 1;
     _toast(canSkip ? '${s.name} is $why, skipping' : '${s.name} is $why');
@@ -281,6 +617,24 @@ class AppState extends ChangeNotifier {
     recent = [s, ...recent.where((r) => r != s)].take(50).toList();
     unawaited(store.setRecent(recent));
     unawaited(store.setLastStation(s));
+  }
+
+  void _startNowPlaying(Station s) {
+    _npTimer?.cancel();
+    final client = _nowPlaying, src = nowPlayingSource(s);
+    if (client == null || src == null) return;
+    Future<void> poll() async {
+      final text = await client.fetch(src);
+      if (_disposed || current != s) return;
+      final t = text.isEmpty ? null : text;
+      if (t != nowPlayingText) {
+        nowPlayingText = t;
+        notifyListeners();
+      }
+    }
+
+    unawaited(poll());
+    _npTimer = Timer.periodic(const Duration(seconds: 30), (_) => poll());
   }
 
   bool isFavorite(Station s) => favorites.contains(s);
@@ -305,10 +659,14 @@ class AppState extends ChangeNotifier {
       sleepAt = null;
       _toast('Sleep timer off');
     } else {
-      sleepAt = DateTime.now().add(d);
+      sleepAt = now().add(d);
       _sleepTimer = Timer(d, () {
         sleepAt = null;
         unawaited(player.pause());
+        unawaited(ambient?.stopAll());
+        for (final l in AmbientLayer.values) {
+          ambientLevels[l] = 0;
+        }
         _toast('Sleep timer: paused');
         if (!_disposed) notifyListeners();
       });
@@ -323,6 +681,158 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------------------------------------------------------------- passport
+  void _loadPassport() {
+    final raw = store.getJson('skyband_passport');
+    passport = raw is List
+        ? raw
+            .whereType<Map>()
+            .map((m) => PassportStamp('${m['country'] ?? ''}', '${m['countryCode'] ?? ''}'))
+            .where((p) => p.country.isNotEmpty)
+            .toList()
+        : const [];
+  }
+
+  void _stamp(Station s) {
+    final c = s.country.trim();
+    if (c.isEmpty || c == 'Global') return;
+    if (passport.any((p) => p.country.toLowerCase() == c.toLowerCase())) return;
+    passport = [PassportStamp(c, s.countryCode), ...passport];
+    unawaited(store.setJson('skyband_passport', passport.map((p) => p.toJson()).toList()));
+    _toast('New stamp: $c');
+  }
+
+  // ---------------------------------------------------------------- listening stats (on this phone only)
+  static const statsTick = Duration(seconds: 10);
+
+  static String dayKey(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  void _loadStats() {
+    final s = store.getJson('skyband_stats');
+    if (s is! Map) return;
+    statsTotal = (s['total'] is num) ? (s['total'] as num).toInt() : 0;
+    Map<String, int> ints(Object? m) =>
+        m is Map ? {for (final e in m.entries) '${e.key}': (e.value is num ? (e.value as num).toInt() : 0)} : {};
+    statsDays = ints(s['days']);
+    statsCountries = ints(s['countries']);
+    final st = s['stations'];
+    statsStations = st is Map
+        ? {
+            for (final e in st.entries)
+              if (e.value is Map) '${e.key}': StationStat('${(e.value as Map)['name'] ?? ''}', ((e.value as Map)['sec'] as num?)?.toInt() ?? 0)
+          }
+        : {};
+  }
+
+  void _startStats() {
+    _statsTimer ??= Timer.periodic(statsTick, (_) => recordListening(statsTick.inSeconds));
+  }
+
+  void recordListening(int sec) {
+    final s = current;
+    if (s == null) return;
+    statsTotal += sec;
+    final k = dayKey(now());
+    statsDays[k] = (statsDays[k] ?? 0) + sec;
+    final prev = statsStations[s.id];
+    statsStations[s.id] = StationStat(s.name.length > 80 ? s.name.substring(0, 80) : s.name, (prev?.seconds ?? 0) + sec);
+    if (s.country.isNotEmpty) statsCountries[s.country] = (statsCountries[s.country] ?? 0) + sec;
+    final days = statsDays.keys.toList()..sort();
+    for (final d in days.take(max(0, days.length - 60))) {
+      statsDays.remove(d);
+    }
+    if (statsStations.length > 50) {
+      final top = statsStations.entries.toList()..sort((a, b) => b.value.seconds - a.value.seconds);
+      statsStations = Map.fromEntries(top.take(50));
+    }
+    unawaited(store.setJson('skyband_stats', {
+      'total': statsTotal,
+      'days': statsDays,
+      'countries': statsCountries,
+      'stations': {for (final e in statsStations.entries) e.key: {'name': e.value.name, 'sec': e.value.seconds}},
+    }));
+    notifyListeners();
+  }
+
+  int get listenedToday => statsDays[dayKey(now())] ?? 0;
+
+  int get listenedWeek {
+    var t = 0;
+    for (var i = 0; i < 7; i++) {
+      t += statsDays[dayKey(now().subtract(Duration(days: i)))] ?? 0;
+    }
+    return t;
+  }
+
+  List<StationStat> get topStations => (statsStations.values.toList()..sort((a, b) => b.seconds - a.seconds)).take(3).toList();
+
+  static String formatListen(int sec) {
+    final m = sec ~/ 60;
+    if (m < 1) return sec > 0 ? '<1m' : '0m';
+    return m >= 60 ? '${m ~/ 60}h ${(m % 60).toString().padLeft(2, '0')}m' : '${m}m';
+  }
+
+  // ---------------------------------------------------------------- wake-up alarm
+  static const alarmGrace = Duration(minutes: 15);
+
+  /// Next time the clock shows [hour]:[minute] (today if still ahead, else tomorrow).
+  DateTime nextAlarmTime(int hour, int minute) {
+    final n = now();
+    var d = DateTime(n.year, n.month, n.day, hour, minute);
+    if (!d.isAfter(n)) d = d.add(const Duration(days: 1));
+    return d;
+  }
+
+  void setAlarm(int hour, int minute) {
+    final at = nextAlarmTime(hour, minute);
+    _armAlarm(at);
+    final mins = at.difference(now()).inMinutes;
+    _toast('Alarm set: rings in ${mins ~/ 60}h ${(mins % 60).toString().padLeft(2, '0')}m');
+    notifyListeners();
+  }
+
+  void cancelAlarm() {
+    _armAlarm(null);
+    _toast('Alarm off');
+    notifyListeners();
+  }
+
+  void _armAlarm(DateTime? at) {
+    alarmAt = at;
+    unawaited(store.setInt('skyband_alarm', at?.millisecondsSinceEpoch));
+    _alarmTimer?.cancel();
+    _alarmTimer = at == null ? null : Timer.periodic(const Duration(seconds: 10), (_) => alarmTick());
+  }
+
+  void alarmTick() {
+    final at = alarmAt;
+    if (at == null) return;
+    final n = now();
+    if (n.isBefore(at)) return;
+    final late = n.difference(at) > alarmGrace;
+    _armAlarm(null);
+    if (late) {
+      _toast('Your wake-up alarm was missed while the phone was asleep');
+    } else {
+      _toast('Good morning! Wake-up alarm');
+      if (!isPlaying) {
+        final s = current ?? (visibleStations.isNotEmpty ? visibleStations.first : featuredStations.first);
+        unawaited(playFrom(queue.contains(s) ? queue : [s], s));
+      }
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- ambient mixer
+  void setAmbient(AmbientLayer l, double v) {
+    ambientLevels[l] = v;
+    unawaited(ambient?.setLevel(l, v));
+    notifyListeners();
+  }
+
+  bool get ambientOn => ambientLevels.values.any((v) => v > 0.001);
+
+  // ---------------------------------------------------------------- share + toasts
   /// Link that opens the same station and place in the web app.
   String shareUrl([Station? s]) {
     final st = s ?? current;
@@ -350,8 +860,9 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _stallTimer?.cancel();
-    _sleepTimer?.cancel();
+    for (final t in [_stallTimer, _sleepTimer, _tourTimer, _statsTimer, _npTimer, _alarmTimer]) {
+      t?.cancel();
+    }
     for (final s in _subs) {
       s.cancel();
     }
