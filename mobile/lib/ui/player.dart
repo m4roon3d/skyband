@@ -3,7 +3,6 @@ import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/player.dart';
-import '../state/app_state.dart';
 import 'common.dart';
 import 'theme.dart';
 

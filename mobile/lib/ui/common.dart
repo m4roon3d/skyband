@@ -133,7 +133,7 @@ class StationListView extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget centered(List<Widget> children) => ListView(
           padding: const EdgeInsets.all(32),
-          children: [if (header != null) header!, const SizedBox(height: 24), ...children],
+          children: [?header, const SizedBox(height: 24), ...children],
         );
     if (status == LoadStatus.loading && stations.isEmpty) {
       return centered([
