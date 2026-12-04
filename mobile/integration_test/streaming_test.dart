@@ -125,9 +125,14 @@ void main() {
           print('SB|AIR http ${s.name} -> FAILED $e');
         }
       }
-      for (final s in air.take(2)) {
-        await listen(s, seconds: 25);
+      var ok = 0, tried = 0;
+      for (final s in air.take(10)) {
+        tried++;
+        final r = await listen(s, seconds: 15);
+        if ((r['pos'] as int) >= 8) ok++;
+        print('SB|AIRPLAY ${s.name} ${(r['pos'] as int) >= 8 ? 'PLAYS' : 'DEAD'} ${s.url}');
       }
+      print('SB|AIRPLAY $ok of $tried AIR stations played');
       // HLS from outside India, to tell geo-blocking apart from a player problem.
       final raw = await RadioBrowserApi().rawSearch({'hls': 'true', 'limit': '40'});
       final hls = RadioBrowserApi.toStations(raw).where((x) => x.isHls && x.countryCode != 'IN').take(3).toList();
