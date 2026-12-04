@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:skyband/data/catalogue.dart';
 import 'package:skyband/models/station.dart';
@@ -52,9 +53,37 @@ void main() {
       await x.cancel();
     }
     print('SB|${s.name}|statuses ${statuses.join(' ')}');
+    print('SB|${s.name}|lastError ${player.lastError}');
     print('SB|${s.name}|RESULT firstAudio=${firstAudio?.inMilliseconds}ms finalPos=${lastPos.inSeconds}s maxStuck=${maxStuck}s');
     return {'firstAudio': firstAudio?.inMilliseconds ?? -1, 'pos': lastPos.inSeconds, 'maxStuck': maxStuck, 'statuses': statuses};
   }
+
+  testWidgets('probe: one stream, loaded the simplest ways', (tester) async {
+    await tester.runAsync(() async {
+      final raw = player.raw;
+      raw.playbackEventStream.listen((e) => print('SB|probe|event ${e.processingState.name} err=${e.errorCode} ${e.errorMessage}'), onError: (Object e) => print('SB|probe|ERROR $e'));
+      for (final url in ['https://ice1.somafm.com/groovesalad-128-mp3', 'https://stream.radioparadise.com/aac-128']) {
+        for (final mode in ['single', 'playlist']) {
+          final src = AudioSource.uri(Uri.parse(url), tag: MediaItem(id: '$mode$url', title: 'probe'));
+          try {
+            if (mode == 'single') {
+              await raw.setAudioSource(src);
+            } else {
+              // ignore: deprecated_member_use
+              await raw.setAudioSource(ConcatenatingAudioSource(children: [src]), initialIndex: 0);
+            }
+            print('SB|probe|$mode $url loaded, duration=${raw.duration}');
+          } catch (e) {
+            print('SB|probe|$mode $url LOAD FAILED: $e');
+          }
+          unawaited(raw.play());
+          await Future<void>.delayed(const Duration(seconds: 12));
+          print('SB|probe|$mode $url after 12s state=${raw.processingState.name} playing=${raw.playing} pos=${raw.position.inMilliseconds}ms');
+          await raw.stop();
+        }
+      }
+    });
+  });
 
   testWidgets('featured streams start and keep playing', (tester) async {
     final picks = featuredStations.where((s) => ['featured-soma-groove', 'featured-rp-main', 'featured-bbc-ws', 'featured-kexp', 'featured-fip'].contains(s.id)).toList();

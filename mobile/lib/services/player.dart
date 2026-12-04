@@ -32,7 +32,8 @@ class JustAudioRadioPlayer implements RadioPlayer {
       _errored = false;
       _status.add(_map(s));
     }));
-    _subs.add(_player.playbackEventStream.listen((_) {}, onError: (Object _, StackTrace _) {
+    _subs.add(_player.playbackEventStream.listen((_) {}, onError: (Object e, StackTrace _) {
+      lastError = '$e';
       _errored = true;
       _status.add(PlayerStatus.error);
     }));
@@ -46,6 +47,9 @@ class JustAudioRadioPlayer implements RadioPlayer {
   final _status = StreamController<PlayerStatus>.broadcast();
   final _subs = <StreamSubscription<Object?>>[];
   bool _errored = false;
+
+  /// Last error from the platform player, for diagnostics.
+  String? lastError;
 
   static PlayerStatus _map(PlayerState s) {
     switch (s.processingState) {
@@ -85,7 +89,8 @@ class JustAudioRadioPlayer implements RadioPlayer {
     try {
       // ignore: deprecated_member_use
       await _player.setAudioSource(ConcatenatingAudioSource(children: queue.map(_source).toList()), initialIndex: index);
-    } catch (_) {
+    } catch (e) {
+      lastError = '$e';
       _errored = true;
       _status.add(PlayerStatus.error);
     }
