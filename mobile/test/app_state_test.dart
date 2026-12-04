@@ -432,4 +432,44 @@ void main() {
       });
     });
   });
+
+  group('stale events', () {
+    test('a stray "loading" while audio is really playing never skips or sticks on Tuning', () {
+      fakeAsync((fa) {
+        late AppState s;
+        make().then((v) => s = v);
+        fa.flushMicrotasks();
+        s.playFrom(s.stations, s.stations.first);
+        fa.flushMicrotasks();
+        player.engine = PlayerStatus.playing;
+        player.status.add(PlayerStatus.playing);
+        fa.flushMicrotasks();
+        player.status.add(PlayerStatus.loading); // the stray event seen on a real device
+        fa.flushMicrotasks();
+        fa.elapse(const Duration(seconds: 3));
+        expect(s.status, PlayerStatus.playing, reason: 'watchdog corrects the label');
+        fa.elapse(const Duration(seconds: 40));
+        expect(player.log, isNot(contains('next')));
+        expect(player.log.where((l) => l.startsWith('load')).length, 1);
+        expect(s.failed, isEmpty);
+        player.engine = PlayerStatus.paused;
+        player.status.add(PlayerStatus.paused);
+        fa.flushMicrotasks();
+      });
+    });
+
+    test('a station that never makes a sound is still skipped after 12 s', () {
+      fakeAsync((fa) {
+        late AppState s;
+        make().then((v) => s = v);
+        fa.flushMicrotasks();
+        s.playFrom(s.stations, s.stations.first);
+        fa.flushMicrotasks();
+        player.engine = PlayerStatus.loading;
+        fa.elapse(const Duration(seconds: 13));
+        expect(s.failed, contains('a'));
+        expect(s.current!.id, 'b');
+      });
+    });
+  });
 }

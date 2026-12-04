@@ -109,6 +109,18 @@ void main() {
         try {
           final r = await http.get(Uri.parse(s.url), headers: {'User-Agent': 'skyband-android/1.0'}).timeout(const Duration(seconds: 10));
           print('SB|AIR http ${s.name} -> ${r.statusCode} ${r.headers['content-type']} ${String.fromCharCodes(r.bodyBytes.take(120)).replaceAll('\n', ' ')}');
+          // Follow master → media playlist → first audio segment.
+          var url = Uri.parse(s.url);
+          var body = r.body;
+          for (var hop = 0; hop < 3; hop++) {
+            final next = body.split('\n').map((l) => l.trim()).firstWhere((l) => l.isNotEmpty && !l.startsWith('#'), orElse: () => '');
+            if (next.isEmpty) break;
+            url = url.resolve(next);
+            final rr = await http.get(url, headers: {'User-Agent': 'skyband-android/1.0'}).timeout(const Duration(seconds: 10));
+            print('SB|AIR hop$hop ${s.name} $url -> ${rr.statusCode} ${rr.headers['content-type']} ${rr.bodyBytes.length}B');
+            if (!(rr.headers['content-type'] ?? '').contains('mpegurl') && !next.endsWith('.m3u8')) break;
+            body = rr.body;
+          }
         } catch (e) {
           print('SB|AIR http ${s.name} -> FAILED $e');
         }

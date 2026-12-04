@@ -13,6 +13,9 @@ enum PlayerStatus { idle, loading, playing, paused, error }
 abstract class RadioPlayer {
   Stream<PlayerStatus> get statusStream;
   Stream<int?> get indexStream;
+
+  /// What the audio engine is doing right now (not the last event): used to double-check before skipping.
+  PlayerStatus get currentStatus;
   Future<void> load(List<Station> queue, int index);
   Future<void> play();
   Future<void> pause();
@@ -30,7 +33,7 @@ class JustAudioRadioPlayer implements RadioPlayer {
     _subs.add(_player.playerStateStream.listen((s) {
       if (_errored && s.processingState == ProcessingState.idle) return;
       _errored = false;
-      _status.add(_map(s));
+      _emit(_map(s));
     }));
     _subs.add(_player.currentIndexStream.listen((i) {
       if (!_holdIndex) _index.add(i);
@@ -51,9 +54,21 @@ class JustAudioRadioPlayer implements RadioPlayer {
     _subs.add(_player.playbackEventStream.listen((_) {}, onError: (Object e, StackTrace _) {
       lastError = '$e';
       _errored = true;
-      _status.add(PlayerStatus.error);
+      _emit(PlayerStatus.error);
     }));
   }
+
+  PlayerStatus _last = PlayerStatus.idle;
+
+  /// Status always reflects the engine; repeats are dropped so the app never sees a stray "loading".
+  void _emit(PlayerStatus s) {
+    if (s == _last) return;
+    _last = s;
+    _status.add(s);
+  }
+
+  @override
+  PlayerStatus get currentStatus => _errored ? PlayerStatus.error : _map(_player.playerState);
 
   // useProxyForRequestHeaders: false — otherwise just_audio routes every stream through a local
   // plain-HTTP proxy to add the User-Agent, which Android's cleartext rules block ("Source error").
@@ -107,20 +122,20 @@ class JustAudioRadioPlayer implements RadioPlayer {
   @override
   Future<void> load(List<Station> queue, int index) async {
     _errored = false;
-    _status.add(PlayerStatus.loading);
+    _emit(PlayerStatus.loading);
     try {
       // ignore: deprecated_member_use
       await _player.setAudioSource(ConcatenatingAudioSource(children: queue.map(_source).toList()), initialIndex: index);
     } catch (e) {
       lastError = '$e';
       _errored = true;
-      _status.add(PlayerStatus.error);
+      _emit(PlayerStatus.error);
     }
   }
 
   Future<void> _reconnectTo(int index) async {
     _holdIndex = true;
-    _status.add(PlayerStatus.loading);
+    _emit(PlayerStatus.loading);
     try {
       await _player.seek(Duration.zero, index: index);
     } catch (_) {/* reported through the error stream */}
@@ -131,10 +146,11 @@ class JustAudioRadioPlayer implements RadioPlayer {
 
   @override
   Future<void> play() async {
-    _status.add(PlayerStatus.loading);
-    unawaited(_player.play().catchError((Object _) {
+    // No synthetic "loading" here: the engine reports loading/buffering/ready itself.
+    unawaited(_player.play().catchError((Object e) {
+      lastError = '$e';
       _errored = true;
-      _status.add(PlayerStatus.error);
+      _emit(PlayerStatus.error);
     }));
   }
 

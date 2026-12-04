@@ -556,7 +556,7 @@ class AppState extends ChangeNotifier {
     _heard = false;
     _reconnects = 0;
     _remember(s);
-    notifyListeners();
+    _onStatus(PlayerStatus.loading); // arms the "didn't start" guard right away
     await player.load(queue, queue.indexOf(s));
     await player.play();
   }
@@ -597,7 +597,11 @@ class AppState extends ChangeNotifier {
     final c = current;
     if (s == PlayerStatus.loading && c != null) {
       // Only a station that never started can be "not responding"; one that played gets reconnected.
-      _stallTimer = _heard ? Timer(rebufferLimit, () => _reconnect(c)) : Timer(stallLimit, () => _fail(c, 'not responding'));
+      // Either way, check what the engine is really doing first: never act on a stale "loading".
+      _stallTimer = _heard
+          ? Timer(rebufferLimit, () => _ifStillLoading(() => _reconnect(c)))
+          : Timer(stallLimit, () => _ifStillLoading(() => _fail(c, 'not responding')));
+      _startWatchdog();
     } else if (s == PlayerStatus.error && c != null) {
       _heard ? _reconnect(c) : _fail(c, 'offline');
     } else if (s == PlayerStatus.playing && c != null) {
@@ -614,6 +618,33 @@ class AppState extends ChangeNotifier {
       _statsTimer = null;
     }
     if (!_disposed) notifyListeners();
+  }
+
+  Timer? _watchdog;
+
+  /// While "Tuning…" shows, re-check the engine every 2 s so the label can't get stuck if an event is missed.
+  void _startWatchdog() {
+    _watchdog?.cancel();
+    _watchdog = Timer.periodic(const Duration(seconds: 2), (t) {
+      if (_disposed || status != PlayerStatus.loading) {
+        t.cancel();
+        return;
+      }
+      final real = player.currentStatus;
+      if (real == PlayerStatus.playing) {
+        t.cancel();
+        _onStatus(PlayerStatus.playing);
+      }
+    });
+  }
+
+  void _ifStillLoading(void Function() act) {
+    final real = player.currentStatus;
+    if (real == PlayerStatus.playing) {
+      _onStatus(PlayerStatus.playing);
+      return;
+    }
+    act();
   }
 
   /// The stream dropped after playing: reload the same station, a couple of times, never skip.
@@ -899,7 +930,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    for (final t in [_stallTimer, _sleepTimer, _tourTimer, _statsTimer, _npTimer, _alarmTimer]) {
+    for (final t in [_stallTimer, _sleepTimer, _tourTimer, _statsTimer, _npTimer, _alarmTimer, _watchdog]) {
       t?.cancel();
     }
     for (final s in _subs) {
