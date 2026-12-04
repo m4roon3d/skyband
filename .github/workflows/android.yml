@@ -33,6 +33,12 @@ jobs:
           cache: true
       - run: flutter --version
       - run: flutter pub get
+      - name: Lockfile check
+        run: |
+          if ! git diff --quiet -- pubspec.lock; then
+            echo "::warning::pubspec.lock changed during pub get. Commit the resolved lockfile below."
+            echo "----- BEGIN pubspec.lock -----"; cat pubspec.lock; echo "----- END pubspec.lock -----"
+          fi
       - name: Analyze
         run: flutter analyze --no-fatal-infos
       - name: Test
