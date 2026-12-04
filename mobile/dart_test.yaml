@@ -1,0 +1,3 @@
+tags:
+  screens:
+    skip: "Screenshots only: run with --tags screens"
