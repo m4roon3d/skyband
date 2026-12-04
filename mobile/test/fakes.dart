@@ -58,8 +58,9 @@ class FakeApi implements RadioApi {
 }
 
 class FakePlayer implements RadioPlayer {
-  final status = StreamController<PlayerStatus>.broadcast(sync: true);
-  final index = StreamController<int?>.broadcast(sync: true);
+  // Asynchronous like just_audio's streams: events arrive on a later microtask, never re-entrantly.
+  final status = StreamController<PlayerStatus>.broadcast();
+  final index = StreamController<int?>.broadcast();
   List<Station> queue = [];
   int i = 0;
   final log = <String>[];
@@ -124,3 +125,6 @@ Future<Store> memoryStore([Map<String, Object> seed = const {}]) async {
   SharedPreferences.setMockInitialValues(seed);
   return Store.open();
 }
+
+/// Lets queued stream events reach their listeners.
+Future<void> flush() => Future<void>.delayed(Duration.zero);

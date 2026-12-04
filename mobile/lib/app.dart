@@ -70,10 +70,14 @@ class _HomeShellState extends State<HomeShell> {
       body: IndexedStack(
         index: app.tab,
         children: [
-          ExploreScreen(showMap: widget.showMap),
-          const FeaturedScreen(),
-          const AirScreen(),
-          const LibraryScreen(),
+          // Hidden tabs keep their state but stop animating (no spinners burning battery off-screen).
+          for (final (i, screen) in [
+            ExploreScreen(showMap: widget.showMap),
+            const FeaturedScreen(),
+            const AirScreen(),
+            const LibraryScreen(),
+          ].indexed)
+            TickerMode(enabled: i == app.tab, child: screen),
         ],
       ),
       bottomNavigationBar: Column(

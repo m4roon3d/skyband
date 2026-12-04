@@ -48,6 +48,7 @@ void main() {
     final s = await make();
     await s.playFrom(s.stations, s.stations.first);
     await s.next();
+    await flush();
     expect(s.current!.id, 'b');
   });
 
@@ -68,7 +69,9 @@ void main() {
   test('a stream error at the end of the queue stops instead of skipping', () async {
     final s = await make();
     await s.playFrom(s.stations, s.stations.last);
+    await flush();
     player.status.add(PlayerStatus.error);
+    await flush();
     expect(s.failed, contains('c'));
     expect(player.log.last, 'stop');
   });
@@ -77,7 +80,10 @@ void main() {
     final s = await make();
     s.setAutoSkip(false);
     await s.playFrom(s.stations, s.stations.first);
+    await flush();
     player.status.add(PlayerStatus.error);
+    await flush();
+    expect(s.failed, contains('a'));
     expect(player.log, isNot(contains('next')));
   });
 

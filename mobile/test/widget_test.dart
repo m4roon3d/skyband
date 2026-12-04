@@ -35,6 +35,7 @@ void main() {
     expect(state.current!.id, 'b');
     player.status.add(PlayerStatus.playing); // clears the stall guard timer
     await tester.pump();
+    await tester.pump();
     expect(find.byIcon(Icons.pause), findsOneWidget);
   });
 
