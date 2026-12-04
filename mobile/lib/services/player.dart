@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
+
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 
@@ -37,6 +39,10 @@ class JustAudioRadioPlayer implements RadioPlayer {
   }
 
   final AudioPlayer _player = AudioPlayer(userAgent: 'skyband-android/1.0');
+
+  /// For the on-device streaming test only.
+  @visibleForTesting
+  AudioPlayer get raw => _player;
   final _status = StreamController<PlayerStatus>.broadcast();
   final _subs = <StreamSubscription<Object?>>[];
   bool _errored = false;
