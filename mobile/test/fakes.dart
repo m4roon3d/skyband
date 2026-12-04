@@ -64,6 +64,12 @@ class FakePlayer implements RadioPlayer {
   final index = StreamController<int?>.broadcast();
   List<Station> queue = [];
   int i = 0;
+
+  /// What the fake engine is "really" doing; tests set it to simulate audio playing despite a stale event.
+  PlayerStatus engine = PlayerStatus.idle;
+
+  @override
+  PlayerStatus get currentStatus => engine;
   final log = <String>[];
 
   @override

@@ -370,4 +370,106 @@ void main() {
       });
     });
   });
+
+  group('dropouts after a station has played', () {
+    test('buffering mid-stream never skips; it reconnects to the same station after 25 s', () {
+      fakeAsync((fa) {
+        late AppState s;
+        make().then((v) => s = v);
+        fa.flushMicrotasks();
+        s.playFrom(s.stations, s.stations.first);
+        fa.flushMicrotasks();
+        player.status.add(PlayerStatus.playing);
+        fa.flushMicrotasks();
+        player.status.add(PlayerStatus.loading); // the stream hiccups
+        fa.flushMicrotasks();
+        expect(s.reconnecting, isTrue);
+        fa.elapse(const Duration(seconds: 20));
+        expect(player.log, isNot(contains('next')));
+        expect(s.failed, isEmpty);
+        fa.elapse(const Duration(seconds: 6));
+        expect(player.log.where((l) => l == 'load a').length, 2, reason: 'reloaded the same station');
+        expect(s.current!.id, 'a');
+        player.status.add(PlayerStatus.playing);
+        fa.flushMicrotasks();
+        expect(s.reconnecting, isFalse);
+        player.status.add(PlayerStatus.paused);
+        fa.flushMicrotasks();
+      });
+    });
+
+    test('an error after playing reconnects (twice at most), then stops without skipping', () async {
+      final s = await make();
+      await s.playFrom(s.stations, s.stations.first);
+      await flush();
+      player.status.add(PlayerStatus.playing);
+      await flush();
+      for (var i = 0; i < 3; i++) {
+        player.status.add(PlayerStatus.error);
+        await flush();
+      }
+      expect(player.log.where((l) => l == 'load a').length, 3);
+      expect(player.log, isNot(contains('next')));
+      expect(player.log.last, 'stop');
+      expect(s.current!.id, 'a');
+      expect(s.takeMessage(), contains('Lost the signal'));
+    });
+
+    test('a new station starts with a clean slate: dead-on-arrival is still skipped', () {
+      fakeAsync((fa) {
+        late AppState s;
+        make().then((v) => s = v);
+        fa.flushMicrotasks();
+        s.playFrom(s.stations, s.stations.first);
+        fa.flushMicrotasks();
+        player.status.add(PlayerStatus.playing);
+        fa.flushMicrotasks();
+        s.playFrom(s.stations, s.stations[1]); // user picks another station that never starts
+        fa.flushMicrotasks();
+        fa.elapse(const Duration(seconds: 13));
+        expect(s.failed, contains('b'));
+        expect(s.current!.id, 'c');
+      });
+    });
+  });
+
+  group('stale events', () {
+    test('a stray "loading" while audio is really playing never skips or sticks on Tuning', () {
+      fakeAsync((fa) {
+        late AppState s;
+        make().then((v) => s = v);
+        fa.flushMicrotasks();
+        s.playFrom(s.stations, s.stations.first);
+        fa.flushMicrotasks();
+        player.engine = PlayerStatus.playing;
+        player.status.add(PlayerStatus.playing);
+        fa.flushMicrotasks();
+        player.status.add(PlayerStatus.loading); // the stray event seen on a real device
+        fa.flushMicrotasks();
+        fa.elapse(const Duration(seconds: 3));
+        expect(s.status, PlayerStatus.playing, reason: 'watchdog corrects the label');
+        fa.elapse(const Duration(seconds: 40));
+        expect(player.log, isNot(contains('next')));
+        expect(player.log.where((l) => l.startsWith('load')).length, 1);
+        expect(s.failed, isEmpty);
+        player.engine = PlayerStatus.paused;
+        player.status.add(PlayerStatus.paused);
+        fa.flushMicrotasks();
+      });
+    });
+
+    test('a station that never makes a sound is still skipped after 12 s', () {
+      fakeAsync((fa) {
+        late AppState s;
+        make().then((v) => s = v);
+        fa.flushMicrotasks();
+        s.playFrom(s.stations, s.stations.first);
+        fa.flushMicrotasks();
+        player.engine = PlayerStatus.loading;
+        fa.elapse(const Duration(seconds: 13));
+        expect(s.failed, contains('a'));
+        expect(s.current!.id, 'b');
+      });
+    });
+  });
 }
