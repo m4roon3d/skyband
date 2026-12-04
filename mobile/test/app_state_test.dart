@@ -370,4 +370,66 @@ void main() {
       });
     });
   });
+
+  group('dropouts after a station has played', () {
+    test('buffering mid-stream never skips; it reconnects to the same station after 25 s', () {
+      fakeAsync((fa) {
+        late AppState s;
+        make().then((v) => s = v);
+        fa.flushMicrotasks();
+        s.playFrom(s.stations, s.stations.first);
+        fa.flushMicrotasks();
+        player.status.add(PlayerStatus.playing);
+        fa.flushMicrotasks();
+        player.status.add(PlayerStatus.loading); // the stream hiccups
+        fa.flushMicrotasks();
+        expect(s.reconnecting, isTrue);
+        fa.elapse(const Duration(seconds: 20));
+        expect(player.log, isNot(contains('next')));
+        expect(s.failed, isEmpty);
+        fa.elapse(const Duration(seconds: 6));
+        expect(player.log.where((l) => l == 'load a').length, 2, reason: 'reloaded the same station');
+        expect(s.current!.id, 'a');
+        player.status.add(PlayerStatus.playing);
+        fa.flushMicrotasks();
+        expect(s.reconnecting, isFalse);
+        player.status.add(PlayerStatus.paused);
+        fa.flushMicrotasks();
+      });
+    });
+
+    test('an error after playing reconnects (twice at most), then stops without skipping', () async {
+      final s = await make();
+      await s.playFrom(s.stations, s.stations.first);
+      await flush();
+      player.status.add(PlayerStatus.playing);
+      await flush();
+      for (var i = 0; i < 3; i++) {
+        player.status.add(PlayerStatus.error);
+        await flush();
+      }
+      expect(player.log.where((l) => l == 'load a').length, 3);
+      expect(player.log, isNot(contains('next')));
+      expect(player.log.last, 'stop');
+      expect(s.current!.id, 'a');
+      expect(s.takeMessage(), contains('Lost the signal'));
+    });
+
+    test('a new station starts with a clean slate: dead-on-arrival is still skipped', () {
+      fakeAsync((fa) {
+        late AppState s;
+        make().then((v) => s = v);
+        fa.flushMicrotasks();
+        s.playFrom(s.stations, s.stations.first);
+        fa.flushMicrotasks();
+        player.status.add(PlayerStatus.playing);
+        fa.flushMicrotasks();
+        s.playFrom(s.stations, s.stations[1]); // user picks another station that never starts
+        fa.flushMicrotasks();
+        fa.elapse(const Duration(seconds: 13));
+        expect(s.failed, contains('b'));
+        expect(s.current!.id, 'c');
+      });
+    });
+  });
 }

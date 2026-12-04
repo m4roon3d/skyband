@@ -85,7 +85,12 @@ class AppState extends ChangeNotifier {
   final DateTime Function() _now;
   final _subs = <StreamSubscription<Object?>>[];
 
+  /// A station that hasn't made a sound this long after tuning is treated as dead (and skipped if auto-skip is on).
   static const stallLimit = Duration(seconds: 12);
+
+  /// A station that HAS played and then drops is reconnected after this long, never skipped.
+  static const rebufferLimit = Duration(seconds: 25);
+  static const maxReconnects = 2;
   static const tourStopSeconds = 45;
   static const webAppUrl = 'https://m4roon3d.github.io/skyband/';
 
@@ -237,8 +242,15 @@ class AppState extends ChangeNotifier {
   int _loadSeq = 0;
   bool _disposed = false;
 
+  /// Whether the current station has made a sound since it was tuned.
+  bool _heard = false;
+  int _reconnects = 0;
+
   bool get isPlaying => status == PlayerStatus.playing;
   bool get isBusy => status == PlayerStatus.loading;
+
+  /// Buffering again after it already played: show "Reconnecting…" rather than "Tuning…".
+  bool get reconnecting => _heard && isBusy;
 
   // ---------------------------------------------------------------- tour
   bool tourActive = false;
@@ -541,6 +553,8 @@ class AppState extends ChangeNotifier {
     current = s;
     status = PlayerStatus.loading;
     nowPlayingText = null;
+    _heard = false;
+    _reconnects = 0;
     _remember(s);
     notifyListeners();
     await player.load(queue, queue.indexOf(s));
@@ -571,6 +585,8 @@ class AppState extends ChangeNotifier {
     if (s == current) return;
     current = s;
     nowPlayingText = null;
+    _heard = false;
+    _reconnects = 0;
     _remember(s);
     notifyListeners();
   }
@@ -580,10 +596,13 @@ class AppState extends ChangeNotifier {
     _stallTimer?.cancel();
     final c = current;
     if (s == PlayerStatus.loading && c != null) {
-      _stallTimer = Timer(stallLimit, () => _fail(c, 'not responding'));
+      // Only a station that never started can be "not responding"; one that played gets reconnected.
+      _stallTimer = _heard ? Timer(rebufferLimit, () => _reconnect(c)) : Timer(stallLimit, () => _fail(c, 'not responding'));
     } else if (s == PlayerStatus.error && c != null) {
-      _fail(c, 'offline');
+      _heard ? _reconnect(c) : _fail(c, 'offline');
     } else if (s == PlayerStatus.playing && c != null) {
+      _heard = true;
+      _reconnects = 0;
       failed.remove(c.id);
       verified.add(c.id);
       _stamp(c);
@@ -597,13 +616,33 @@ class AppState extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  /// The stream dropped after playing: reload the same station, a couple of times, never skip.
+  void _reconnect(Station s) {
+    if (current != s || _disposed) return;
+    if (_reconnects >= maxReconnects) {
+      status = PlayerStatus.error;
+      _toast('Lost the signal on ${s.name}');
+      unawaited(player.stop());
+      notifyListeners();
+      return;
+    }
+    _reconnects++;
+    _toast('Reconnecting to ${s.name}…');
+    final i = queue.indexOf(s);
+    unawaited(() async {
+      await player.load(queue.isEmpty ? [s] : queue, i < 0 ? 0 : i);
+      await player.play();
+    }());
+    notifyListeners();
+  }
+
   void _fail(Station s, String why) {
     if (current != s) return;
     failed.add(s.id);
     verified.remove(s.id);
     final i = queue.indexOf(s);
     final canSkip = autoSkip && i >= 0 && i < queue.length - 1;
-    _toast(canSkip ? '${s.name} is $why, skipping' : '${s.name} is $why');
+    _toast(canSkip ? '${s.name} didn’t start ($why), trying the next station' : '${s.name} didn’t start ($why)');
     if (canSkip) {
       unawaited(player.next());
     } else {

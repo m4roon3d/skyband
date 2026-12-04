@@ -289,7 +289,7 @@ class PlayerBar extends StatelessWidget {
     final subtitle = err
         ? 'Offline. Tap play to retry'
         : app.isBusy
-            ? 'Tuning…'
+            ? (app.reconnecting ? 'Reconnecting…' : 'Tuning…')
             : app.nowPlayingText ?? [if (s.place.isNotEmpty) s.place, s.quality].join(' · ');
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),

@@ -32,6 +32,22 @@ class JustAudioRadioPlayer implements RadioPlayer {
       _errored = false;
       _status.add(_map(s));
     }));
+    _subs.add(_player.currentIndexStream.listen((i) {
+      if (!_holdIndex) _index.add(i);
+    }));
+    // A live stream "ending" (server closed the connection) must not roll on to the next station:
+    // go back and reconnect to the same one.
+    _subs.add(_player.positionDiscontinuityStream.listen((d) {
+      if (d.reason != PositionDiscontinuityReason.autoAdvance) return;
+      final back = d.previousEvent.currentIndex;
+      if (back != null) unawaited(_reconnectTo(back));
+    }));
+    _subs.add(_player.processingStateStream.listen((st) {
+      if (st == ProcessingState.completed && _player.playing) {
+        final i = _player.currentIndex;
+        if (i != null) unawaited(_reconnectTo(i));
+      }
+    }));
     _subs.add(_player.playbackEventStream.listen((_) {}, onError: (Object e, StackTrace _) {
       lastError = '$e';
       _errored = true;
@@ -39,7 +55,10 @@ class JustAudioRadioPlayer implements RadioPlayer {
     }));
   }
 
-  final AudioPlayer _player = AudioPlayer(userAgent: 'skyband-android/1.0');
+  // useProxyForRequestHeaders: false — otherwise just_audio routes every stream through a local
+  // plain-HTTP proxy to add the User-Agent, which Android's cleartext rules block ("Source error").
+  // ExoPlayer sends the header itself.
+  final AudioPlayer _player = AudioPlayer(userAgent: 'skyband-android/1.0', useProxyForRequestHeaders: false);
 
   /// For the on-device streaming test only.
   @visibleForTesting
@@ -79,8 +98,11 @@ class JustAudioRadioPlayer implements RadioPlayer {
   @override
   Stream<PlayerStatus> get statusStream => _status.stream;
 
+  final _index = StreamController<int?>.broadcast();
+  bool _holdIndex = false;
+
   @override
-  Stream<int?> get indexStream => _player.currentIndexStream;
+  Stream<int?> get indexStream => _index.stream;
 
   @override
   Future<void> load(List<Station> queue, int index) async {
@@ -94,6 +116,17 @@ class JustAudioRadioPlayer implements RadioPlayer {
       _errored = true;
       _status.add(PlayerStatus.error);
     }
+  }
+
+  Future<void> _reconnectTo(int index) async {
+    _holdIndex = true;
+    _status.add(PlayerStatus.loading);
+    try {
+      await _player.seek(Duration.zero, index: index);
+    } catch (_) {/* reported through the error stream */}
+    _holdIndex = false;
+    _index.add(index);
+    unawaited(_player.play().catchError((Object _) {}));
   }
 
   @override
@@ -138,6 +171,7 @@ class JustAudioRadioPlayer implements RadioPlayer {
       await s.cancel();
     }
     await _status.close();
+    await _index.close();
     await _player.dispose();
   }
 }
