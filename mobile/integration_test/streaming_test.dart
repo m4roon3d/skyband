@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
@@ -104,8 +105,23 @@ void main() {
     await tester.runAsync(() async {
       final air = await RadioBrowserApi().airStations();
       print('SB|AIR found ${air.length}: ${air.take(6).map((s) => '${s.name} [${s.codec}] ${s.url}').join(' | ')}');
-      for (final s in air.take(3)) {
-        await listen(s, seconds: 30);
+      for (final s in air.take(4)) {
+        try {
+          final r = await http.get(Uri.parse(s.url), headers: {'User-Agent': 'skyband-android/1.0'}).timeout(const Duration(seconds: 10));
+          print('SB|AIR http ${s.name} -> ${r.statusCode} ${r.headers['content-type']} ${String.fromCharCodes(r.bodyBytes.take(120)).replaceAll('\n', ' ')}');
+        } catch (e) {
+          print('SB|AIR http ${s.name} -> FAILED $e');
+        }
+      }
+      for (final s in air.take(2)) {
+        await listen(s, seconds: 25);
+      }
+      // HLS from outside India, to tell geo-blocking apart from a player problem.
+      final raw = await RadioBrowserApi().rawSearch({'hls': 'true', 'limit': '40'});
+      final hls = RadioBrowserApi.toStations(raw).where((x) => x.isHls && x.countryCode != 'IN').take(3).toList();
+      print('SB|HLS picks ${hls.map((x) => '${x.name} ${x.countryCode} ${x.url}').join(' | ')}');
+      for (final s in hls) {
+        await listen(s, seconds: 25);
       }
     });
   });
@@ -116,10 +132,19 @@ void main() {
       final list = featuredStations.take(6).toList();
       await state.playFrom(list, list.first);
       final seen = <String>[];
+      final t0 = DateTime.now();
+      final subs = [
+        player.statusStream.listen((e) => print('SB|APPT ${DateTime.now().difference(t0).inMilliseconds}ms status ${e.name}')),
+        player.raw.playerStateStream.listen((e) => print('SB|APPT ${DateTime.now().difference(t0).inMilliseconds}ms raw ${e.processingState.name} playing=${e.playing} idx=${player.raw.currentIndex}')),
+        player.raw.positionDiscontinuityStream.listen((d) => print('SB|APPT ${DateTime.now().difference(t0).inMilliseconds}ms discontinuity ${d.reason.name}')),
+      ];
       for (var i = 0; i < 45; i++) {
         await Future<void>.delayed(const Duration(seconds: 1));
         final m = state.takeMessage();
         if (m != null) seen.add('${i}s: $m');
+      }
+      for (final x in subs) {
+        await x.cancel();
       }
       print('SB|APP current=${state.current?.name} status=${state.status.name} failed=${state.failed} toasts=$seen');
       expect(state.current, list.first, reason: 'should still be on the first station: $seen');
