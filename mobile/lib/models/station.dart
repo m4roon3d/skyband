@@ -59,7 +59,8 @@ class Station {
   int get reliability {
     var pct = 28;
     pct += lastCheckOk ? 30 : -20;
-    pct += url.startsWith('https://') ? 14 : -15;
+    // Plain-http streams play fine on Android; https still ranks a little higher.
+    pct += url.startsWith('https://') ? 14 : 6;
     final c = codec.toUpperCase();
     if (const ['MP3', 'AAC', 'AAC+', 'OGG'].contains(c)) {
       pct += 12;

@@ -8,6 +8,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:skyband/data/catalogue.dart';
+import 'package:skyband/models/place.dart';
 import 'package:skyband/models/station.dart';
 import 'package:skyband/services/player.dart';
 import 'package:skyband/services/radio_api.dart';
@@ -139,6 +140,31 @@ void main() {
       print('SB|HLS picks ${hls.map((x) => '${x.name} ${x.countryCode} ${x.url}').join(' | ')}');
       for (final s in hls) {
         await listen(s, seconds: 25);
+      }
+    });
+  });
+
+  testWidgets('plain-http streams play, and local scopes find many more stations', (tester) async {
+    await tester.runAsync(() async {
+      final api = RadioBrowserApi();
+      for (final name in ['KISSTORY', '98.8 Kiss FM', 'Radio Kiss Kiss']) {
+        final hits = RadioBrowserApi.toStations(await api.rawSearch({'name': name, 'limit': '10'})).where((x) => x.url.startsWith('http://')).toList();
+        if (hits.isEmpty) {
+          print('SB|HTTP $name: no http entry found');
+          continue;
+        }
+        final r = await listen(hits.first, seconds: 15);
+        print('SB|HTTP ${hits.first.name} ${(r['pos'] as int) >= 8 ? 'PLAYS' : 'DEAD'} ${hits.first.url}');
+      }
+      for (final c in ['Bengaluru', 'London', 'Berlin', 'Dubai', 'Rome']) {
+        final place = anchorPlaces.where((p) => p.city == c).firstOrNull;
+        if (place == null) continue;
+        for (final sc in Scope.values) {
+          final n = (await api.stationsFor(place, sc)).length;
+          print('SB|COUNT $c ${sc.name} $n');
+        }
+        final names = (await api.stationsFor(place, Scope.city)).map((x) => x.name).where((n) => RegExp('kiss|virgin|rainbow|indigo|radio city|mirchi', caseSensitive: false).hasMatch(n)).take(8).join(' | ');
+        print('SB|FOUND $c city: $names');
       }
     });
   });

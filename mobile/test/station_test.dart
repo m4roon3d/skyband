@@ -89,15 +89,26 @@ void main() {
   });
 
   group('RadioBrowserApi helpers', () {
-    test('toStations drops http streams and duplicate ids/urls', () {
+    test('toStations keeps http and https streams, drops playlist files and duplicate ids/urls', () {
       final out = RadioBrowserApi.toStations([
         {'stationuuid': '1', 'name': 'A', 'url_resolved': 'https://a/1'},
         {'stationuuid': '1', 'name': 'A again', 'url_resolved': 'https://a/2'},
         {'stationuuid': '2', 'name': 'B', 'url_resolved': 'https://a/1'},
-        {'stationuuid': '3', 'name': 'C', 'url_resolved': 'http://plain/1'},
+        {'stationuuid': '3', 'name': 'Radio Kiss Kiss', 'url_resolved': 'http://wma08.fluidstream.net:4610/'},
         {'stationuuid': '4', 'name': 'D', 'url_resolved': 'https://a/4'},
+        {'stationuuid': '5', 'name': 'Playlist', 'url_resolved': 'http://x/;listen.pls'},
+        {'stationuuid': '6', 'name': 'M3U', 'url_resolved': 'https://x/stream.m3u?x=1'},
+        {'stationuuid': '7', 'name': 'HLS', 'url_resolved': 'https://x/live.m3u8'},
+        {'stationuuid': '8', 'name': 'Bad', 'url_resolved': 'rtsp://x/live'},
       ]);
-      expect(out.map((s) => s.id), ['1', '4']);
+      expect(out.map((s) => s.id), ['1', '3', '4', '7']);
+    });
+
+    test('https ranks a little above http, but http is not penalised into the red', () {
+      final a = Station.fromRadioBrowser({'stationuuid': 'a', 'url_resolved': 'https://x', 'codec': 'MP3', 'clickcount': 50});
+      final b = Station.fromRadioBrowser({'stationuuid': 'b', 'url_resolved': 'http://x', 'codec': 'MP3', 'clickcount': 50});
+      expect(a.reliability, greaterThan(b.reliability));
+      expect(b.reliability, greaterThanOrEqualTo(72));
     });
 
     test('placeFromNominatim picks city, state and country code', () {
