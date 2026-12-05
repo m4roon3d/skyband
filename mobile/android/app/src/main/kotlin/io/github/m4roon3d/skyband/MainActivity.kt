@@ -1,6 +1,160 @@
 package io.github.m4roon3d.skyband
 
+import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
 import com.ryanheise.audioservice.AudioServiceActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 // AudioServiceActivity keeps playback alive in the background and wires lock-screen / notification controls.
-class MainActivity : AudioServiceActivity()
+// This adds two small channels: the home-screen widget, and the system file picker for encrypted backups.
+class MainActivity : AudioServiceActivity() {
+    private var widgetChannel: MethodChannel? = null
+    private var pendingFile: MethodChannel.Result? = null
+    private var pendingBytes: ByteArray? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        takeWidgetIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeWidgetIntent(intent)
+    }
+
+    /** A widget button that had to open skyband first. Delivered now if Dart is running, else on request. */
+    private fun takeWidgetIntent(i: Intent?) {
+        if (i == null || i.action != SkybandWidgetProvider.ACTION_LAUNCH) return
+        val cmd = i.getStringExtra(SkybandWidgetProvider.EXTRA_CMD) ?: return
+        i.removeExtra(SkybandWidgetProvider.EXTRA_CMD)
+        val ch = widgetChannel
+        if (ch != null && SkybandWidgetProvider.engineAlive) ch.invokeMethod("action", cmd) else launchAction = cmd
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+
+        widgetChannel = MethodChannel(messenger, SkybandWidgetProvider.CHANNEL).also { ch ->
+            ch.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "update" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val args = call.arguments as? Map<String, Any?> ?: emptyMap()
+                        SkybandWidgetProvider.save(applicationContext, args)
+                        SkybandWidgetProvider.engineAlive = true
+                        SkybandWidgetProvider.refreshAll(applicationContext)
+                        result.success(null)
+                    }
+                    "takeLaunchAction" -> {
+                        SkybandWidgetProvider.engineAlive = true
+                        result.success(launchAction)
+                        launchAction = null
+                    }
+                    "hasWidget" -> result.success(SkybandWidgetProvider.ids(applicationContext).isNotEmpty())
+                    "pin" -> result.success(requestPin())
+                    else -> result.notImplemented()
+                }
+            }
+        }
+
+        MethodChannel(messenger, "skyband/files").setMethodCallHandler { call, result ->
+            if (pendingFile != null) {
+                result.error("busy", "A file picker is already open", null)
+                return@setMethodCallHandler
+            }
+            when (call.method) {
+                "save" -> {
+                    val name = call.argument<String>("name") ?: "skyband-backup.skyband"
+                    pendingBytes = call.argument<ByteArray>("bytes")
+                    pendingFile = result
+                    val i = Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/octet-stream")
+                        .putExtra(Intent.EXTRA_TITLE, name)
+                    launchPicker(i, REQ_SAVE)
+                }
+                "open" -> {
+                    pendingFile = result
+                    val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("*/*")
+                    launchPicker(i, REQ_OPEN)
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun requestPin(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val mgr = getSystemService(AppWidgetManager::class.java) ?: return false
+        if (!mgr.isRequestPinAppWidgetSupported) return false
+        return mgr.requestPinAppWidget(ComponentName(this, SkybandWidgetProvider::class.java), null, null)
+    }
+
+    private fun launchPicker(i: Intent, code: Int) {
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, code)
+        } catch (e: Exception) {
+            pendingFile?.error("no_picker", "No file picker on this phone", null)
+            pendingFile = null
+            pendingBytes = null
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_SAVE && requestCode != REQ_OPEN) return
+        val result = pendingFile ?: return
+        val bytes = pendingBytes
+        pendingFile = null
+        pendingBytes = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            result.success(if (requestCode == REQ_SAVE) false else null)
+            return
+        }
+        try {
+            if (requestCode == REQ_SAVE) {
+                contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes ?: ByteArray(0)) }
+                    ?: throw IllegalStateException("Couldn't open that location")
+                result.success(true)
+            } else {
+                val read = contentResolver.openInputStream(uri)?.use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_BACKUP_BYTES) throw IllegalStateException("That file is too big to be a skyband backup")
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                } ?: throw IllegalStateException("Couldn't open that file")
+                result.success(read)
+            }
+        } catch (e: Exception) {
+            result.error("io", e.message ?: "File error", null)
+        }
+    }
+
+    companion object {
+        private const val REQ_SAVE = 4101
+        private const val REQ_OPEN = 4102
+        private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
+
+        /** Survives activity recreation; read once by Dart at start. */
+        @Volatile
+        var launchAction: String? = null
+    }
+}

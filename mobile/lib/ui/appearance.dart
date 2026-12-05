@@ -7,8 +7,11 @@ import '../state/app_state.dart';
 import 'common.dart';
 import 'globe.dart';
 import 'theme.dart';
+import 'backup.dart';
+import 'widget_settings.dart';
 
-/// Settings › Appearance: theme, follow day and night, app font, default map view, day/night shading.
+/// Settings › Appearance: theme, follow day and night, app font, default map view, day/night shading,
+/// the home-screen widget, and the way to encrypted backups.
 class AppearanceScreen extends StatelessWidget {
   const AppearanceScreen({super.key});
 
@@ -39,7 +42,7 @@ class AppearanceScreen extends StatelessWidget {
         );
     return Scaffold(
       backgroundColor: p.bg,
-      appBar: AppBar(title: Text('Appearance', style: TextStyle(fontWeight: FontWeight.w800, color: p.text)), backgroundColor: p.bg, foregroundColor: p.text),
+      appBar: AppBar(title: Text('Settings', style: TextStyle(fontWeight: FontWeight.w800, color: p.text)), backgroundColor: p.bg, foregroundColor: p.text),
       body: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
         label('Theme'),
         Padding(
@@ -100,6 +103,25 @@ class AppearanceScreen extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         switchRow('Day and night shading', 'Shows where the sun has set on the globe', app.shading, (v) => AppScope.read(context).setShading(v)),
+        label('Home screen widget'),
+        const WidgetSettings(),
+        label('Your data'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Material(
+            color: p.surface,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: p.line)),
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              key: const Key('open-backup'),
+              leading: Icon(Icons.enhanced_encryption_outlined, color: p.accent),
+              title: Text('Encrypted backup', style: TextStyle(fontWeight: FontWeight.w600, color: p.text)),
+              subtitle: Text('Save or restore settings and saved stations', style: TextStyle(fontSize: 12, color: p.muted)),
+              trailing: Icon(Icons.chevron_right, color: p.muted),
+              onTap: () => openBackup(context),
+            ),
+          ),
+        ),
       ]),
     );
   }

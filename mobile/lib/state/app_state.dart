@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,7 @@ import '../geo/projection.dart';
 import '../models/place.dart';
 import '../models/station.dart';
 import '../services/ambient.dart';
+import '../services/device.dart';
 import '../services/now_playing.dart';
 import '../services/player.dart';
 import '../services/radio_api.dart';
@@ -51,6 +53,23 @@ class PassportStamp {
   Map<String, String> toJson() => {'country': country, 'countryCode': countryCode};
 }
 
+/// What a restore brought in, for the confirmation message.
+class RestoreSummary {
+  const RestoreSummary({required this.savedAdded, required this.stampsAdded, required this.settings});
+  final int savedAdded;
+  final int stampsAdded;
+  final int settings;
+}
+
+/// What's inside a decrypted backup, before restoring it.
+class BackupPreview {
+  const BackupPreview({required this.saved, required this.stamps, required this.created, required this.listenedSeconds});
+  final int saved;
+  final int stamps;
+  final DateTime? created;
+  final int listenedSeconds;
+}
+
 class StationStat {
   const StationStat(this.name, this.seconds);
   final String name;
@@ -65,6 +84,7 @@ class AppState extends ChangeNotifier {
     required this.store,
     this.locate,
     this.ambient,
+    this.device,
     NowPlayingClient? nowPlaying,
     Random? random,
     DateTime Function()? clock,
@@ -73,6 +93,8 @@ class AppState extends ChangeNotifier {
         _nowPlaying = nowPlaying {
     _subs.add(player.statusStream.listen(_onStatus));
     _subs.add(player.indexStream.listen(_onIndex));
+    final d = device;
+    if (d != null) _subs.add(d.commands.listen((c) => unawaited(handleRemote(c))));
   }
 
   final RadioApi api;
@@ -80,10 +102,14 @@ class AppState extends ChangeNotifier {
   final Store store;
   final Locator? locate;
   final AmbientMixer? ambient;
+
+  /// Home-screen widget and system file picker (Android only; null in tests and elsewhere).
+  final DeviceBridge? device;
   final NowPlayingClient? _nowPlaying;
   final Random _random;
   final DateTime Function() _now;
   final _subs = <StreamSubscription<Object?>>[];
+  final _ready = Completer<void>();
 
   /// A station that hasn't made a sound this long after tuning is treated as dead (and skipped if auto-skip is on).
   static const stallLimit = Duration(seconds: 12);
@@ -159,6 +185,23 @@ class AppState extends ChangeNotifier {
   void setShading(bool v) {
     shading = v;
     unawaited(store.setBool('skyband_shading', v));
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- home-screen widget
+  /// Widget background opacity: 0 is fully clear (just text and controls on your wallpaper), 100 is solid.
+  int widgetOpacity = 70;
+  bool widgetGlow = true;
+
+  void setWidgetOpacity(int v) {
+    widgetOpacity = v.clamp(0, 100);
+    unawaited(store.setInt('skyband_widget_opacity', widgetOpacity));
+    notifyListeners();
+  }
+
+  void setWidgetGlow(bool v) {
+    widgetGlow = v;
+    unawaited(store.setBool('skyband_widget_glow', v));
     notifyListeners();
   }
 
@@ -271,23 +314,31 @@ class AppState extends ChangeNotifier {
   final Map<AmbientLayer, double> ambientLevels = {for (final l in AmbientLayer.values) l: 0};
 
   Future<void> init() async {
+    _loadSaved();
+    current = store.lastStation; // shown in the player bar, never autoplayed
+    if (!_ready.isCompleted) _ready.complete();
+    final a = store.getInt('skyband_alarm');
+    if (a != null) _armAlarm(DateTime.fromMillisecondsSinceEpoch(a));
+    notifyListeners();
+    await loadStations();
+  }
+
+  /// Settings and collections from the store (on start, and again after a restore).
+  void _loadSaved() {
     favorites = store.favorites;
     recent = store.recent;
     autoSkip = store.autoSkip;
     place = store.lastPlace ?? anchorPlaces.first;
     scope = store.lastScope;
-    current = store.lastStation; // shown in the player bar, never autoplayed
     themeId = store.getString('skyband_theme') ?? 'midnight';
     followSun = store.getBool('skyband_follow_sun') ?? false;
     fontId = store.getString('skyband_font') ?? 'modern';
     shading = store.getBool('skyband_shading') ?? true;
+    widgetOpacity = (store.getInt('skyband_widget_opacity') ?? 70).clamp(0, 100);
+    widgetGlow = store.getBool('skyband_widget_glow') ?? true;
     mapView = defaultMapView;
     _loadPassport();
     _loadStats();
-    final a = store.getInt('skyband_alarm');
-    if (a != null) _armAlarm(DateTime.fromMillisecondsSinceEpoch(a));
-    notifyListeners();
-    await loadStations();
   }
 
   // ---------------------------------------------------------------- station list
@@ -578,6 +629,31 @@ class AppState extends ChangeNotifier {
 
   Future<void> next() => player.next();
   Future<void> previous() => player.previous();
+
+  // ---------------------------------------------------------------- lock screen, headset, widget
+  /// Commands from the lock screen, notification, headset and home-screen widget.
+  Future<void> handleRemote(String command) async {
+    // A widget tap can open the app with "play" before the saved station is loaded.
+    if (!_ready.isCompleted) await _ready.future;
+    switch (command) {
+      case 'toggle':
+        await togglePlay();
+      case 'play':
+        if (!isPlaying && !isBusy) await togglePlay();
+      case 'pause':
+        if (isPlaying || isBusy) await player.pause();
+      case 'stop':
+        stopTour(silent: true);
+        await player.stop();
+      case 'next':
+        await next();
+      case 'previous':
+        await previous();
+      case 'favorite':
+        final c = current;
+        if (c != null) toggleFavorite(c);
+    }
+  }
 
   void _onIndex(int? i) {
     if (i == null || i < 0 || i >= queue.length) return;
@@ -901,6 +977,102 @@ class AppState extends ChangeNotifier {
   }
 
   bool get ambientOn => ambientLevels.values.any((v) => v > 0.001);
+
+  // ---------------------------------------------------------------- encrypted backup
+  DateTime? get lastBackup {
+    final ms = store.getInt('skyband_last_backup');
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  void markBackedUp() {
+    unawaited(store.setInt('skyband_last_backup', now().millisecondsSinceEpoch));
+    notifyListeners();
+  }
+
+  /// Everything worth keeping, in a form [restoreBackup] reads back. Encrypted by the caller.
+  Map<String, Object?> buildBackup() => {
+        'format': 'skyband-backup',
+        'version': 1,
+        'app': 'android',
+        'created': now().toUtc().toIso8601String(),
+        'prefs': store.dump(),
+      };
+
+  static Map<String, Object?> _prefsOf(Map<String, Object?> backup) {
+    if (backup['format'] != 'skyband-backup') throw const FormatException('Not a skyband backup');
+    final p = backup['prefs'];
+    return p is Map<String, Object?> ? p : const {};
+  }
+
+  BackupPreview previewBackup(Map<String, Object?> backup) {
+    final p = _prefsOf(backup);
+    final passport = Store.untyped(p['skyband_passport']);
+    final stats = Store.untyped(p['skyband_stats']);
+    int stamps = 0, total = 0;
+    try {
+      final l = passport is String ? jsonDecode(passport) : null;
+      if (l is List) stamps = l.length;
+      final m = stats is String ? jsonDecode(stats) : null;
+      if (m is Map && m['total'] is num) total = (m['total'] as num).toInt();
+    } catch (_) {}
+    return BackupPreview(
+      saved: Store.parseStations(Store.untyped(p['skyband_favorites'])).length,
+      stamps: stamps,
+      created: DateTime.tryParse('${backup['created'] ?? ''}')?.toLocal(),
+      listenedSeconds: total,
+    );
+  }
+
+  /// Restores a decrypted backup. Saved stations, the log and passport stamps are merged with what's
+  /// already here (nothing is lost); listening stats keep whichever has more time; settings are replaced.
+  Future<RestoreSummary> restoreBackup(Map<String, Object?> backup) async {
+    final p = _prefsOf(backup);
+    const merged = {'skyband_favorites', 'skyband_recent', 'skyband_passport', 'skyband_stats'};
+    var settings = 0;
+    for (final e in p.entries) {
+      if (merged.contains(e.key)) continue;
+      final v = Store.untyped(e.value);
+      if (v == null || !e.key.startsWith('skyband_') || Store.deviceOnly.contains(e.key)) continue;
+      await store.putRaw(e.key, v);
+      settings++;
+    }
+
+    final inFav = Store.parseStations(Store.untyped(p['skyband_favorites']));
+    final fav = [...favorites, ...inFav.where((s) => !favorites.contains(s))];
+    final savedAdded = fav.length - favorites.length;
+    await store.setFavorites(fav);
+
+    final inRecent = Store.parseStations(Store.untyped(p['skyband_recent']));
+    await store.setRecent([...recent, ...inRecent.where((s) => !recent.contains(s))]);
+
+    var stampsAdded = 0;
+    try {
+      final raw = Store.untyped(p['skyband_passport']);
+      final l = raw is String ? jsonDecode(raw) : null;
+      if (l is List) {
+        final have = passport.map((s) => s.country.toLowerCase()).toSet();
+        final add = [
+          for (final m in l.whereType<Map>())
+            if ('${m['country'] ?? ''}'.isNotEmpty && have.add('${m['country']}'.toLowerCase()))
+              PassportStamp('${m['country']}', '${m['countryCode'] ?? ''}'),
+        ];
+        stampsAdded = add.length;
+        await store.setJson('skyband_passport', [...passport, ...add].map((s) => s.toJson()).toList());
+      }
+      final st = Store.untyped(p['skyband_stats']);
+      final m = st is String ? jsonDecode(st) : null;
+      if (m is Map && m['total'] is num && (m['total'] as num).toInt() > statsTotal) await store.setString('skyband_stats', st as String);
+    } catch (_) {/* a damaged section is skipped, the rest still restores */}
+
+    final from = place;
+    _loadSaved();
+    current ??= store.lastStation;
+    activeMood = null;
+    _toast('Restored from backup');
+    notifyListeners();
+    if (from.lat != place.lat || from.lng != place.lng) unawaited(loadStations());
+    return RestoreSummary(savedAdded: savedAdded, stampsAdded: stampsAdded, settings: settings);
+  }
 
   // ---------------------------------------------------------------- share + toasts
   /// Link that opens the same station and place in the web app.

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icons the lock screen and notification look up by name from Dart: keep them through resource shrinking. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_stat_skyband,@drawable/ic_lock_heart,@drawable/ic_lock_heart_outline" />

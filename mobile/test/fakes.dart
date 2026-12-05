@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:skyband/models/place.dart';
 import 'package:skyband/models/station.dart';
 import 'package:skyband/services/ambient.dart';
+import 'package:skyband/services/device.dart';
+import 'package:skyband/services/media_session.dart';
 import 'package:skyband/services/player.dart';
 import 'package:skyband/services/radio_api.dart';
 import 'package:skyband/services/store.dart';
@@ -145,4 +148,40 @@ class FakeMixer implements AmbientMixer {
 
   @override
   Future<void> stopAll() async => stopped = true;
+}
+
+class FakeDevice implements DeviceBridge {
+  final commandsCtl = StreamController<String>.broadcast();
+  final updates = <WidgetSnapshot>[];
+  final saved = <String, Uint8List>{};
+  Uint8List? toOpen;
+  bool pinOk = true;
+
+  @override
+  Stream<String> get commands => commandsCtl.stream;
+
+  @override
+  Future<void> updateWidget(WidgetSnapshot s) async => updates.add(s);
+
+  @override
+  Future<bool> requestPinWidget() async => pinOk;
+
+  @override
+  Future<bool> hasWidget() async => updates.isNotEmpty;
+
+  @override
+  Future<bool> saveFile(String name, Uint8List bytes) async {
+    saved[name] = bytes;
+    return true;
+  }
+
+  @override
+  Future<Uint8List?> openFile() async => toOpen;
+}
+
+class FakeSession implements SessionSink {
+  final published = <SessionInfo?>[];
+
+  @override
+  void publish(SessionInfo? info) => published.add(info);
 }

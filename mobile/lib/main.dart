@@ -1,17 +1,21 @@
 import 'dart:async';
 
 import 'package:geolocator/geolocator.dart';
-import 'package:just_audio_background/just_audio_background.dart';
+import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
 
 import 'app.dart';
 import 'geo/astro.dart';
 import 'services/ambient.dart';
+import 'services/art.dart';
+import 'services/device.dart';
+import 'services/media_session.dart';
 import 'services/now_playing.dart';
 import 'services/player.dart';
 import 'services/radio_api.dart';
 import 'services/store.dart';
+import 'services/surfaces.dart';
 import 'state/app_state.dart';
 import 'ui/globe.dart';
 
@@ -20,11 +24,19 @@ Future<void> main() async {
   tzdata.initializeTimeZones();
   markTimeZonesReady();
   await LandData.load();
-  await JustAudioBackground.init(
-    androidNotificationChannelId: 'io.github.m4roon3d.skyband.playback',
-    androidNotificationChannelName: 'skyband playback',
-    androidNotificationOngoing: true,
+  // Notification, lock screen, headset, Bluetooth and car controls.
+  final handler = await AudioService.init(
+    builder: SkybandAudioHandler.new,
+    config: const AudioServiceConfig(
+      androidNotificationChannelId: 'io.github.m4roon3d.skyband.playback',
+      androidNotificationChannelName: 'skyband playback',
+      androidNotificationChannelDescription: 'Now playing, with play, skip and save controls',
+      androidNotificationIcon: 'drawable/ic_stat_skyband',
+      androidNotificationOngoing: true,
+      androidStopForegroundOnPause: true,
+    ),
   );
+  final device = MethodChannelDeviceBridge();
   final state = AppState(
     api: RadioBrowserApi(),
     player: JustAudioRadioPlayer(),
@@ -32,7 +44,10 @@ Future<void> main() async {
     locate: deviceLocation,
     ambient: AudioplayersMixer(),
     nowPlaying: NowPlayingClient(),
+    device: device,
   );
+  handler.onCommand = state.handleRemote;
+  SurfaceSync(app: state, session: handler, device: device, art: CanvasArtMaker()).start();
   runApp(SkybandApp(state: state));
   unawaited(state.init());
 }

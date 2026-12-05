@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
 import 'appearance.dart';
+import 'backup.dart';
 import 'common.dart';
 
 /// Library: World Passport, listening stats, Saved and Log. The gear opens Appearance.
@@ -24,8 +25,16 @@ class LibraryScreen extends StatelessWidget {
                 child: Row(children: [
                   Expanded(child: Text('Library', style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.5, color: p.text))),
                   IconButton.outlined(
+                    key: const Key('open-backup-library'),
+                    tooltip: 'Encrypted backup',
+                    style: IconButton.styleFrom(side: BorderSide(color: p.line), backgroundColor: p.surface),
+                    onPressed: () => openBackup(context),
+                    icon: Icon(Icons.enhanced_encryption_outlined, color: p.text),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton.outlined(
                     key: const Key('open-appearance'),
-                    tooltip: 'Settings: theme, font, map',
+                    tooltip: 'Settings: theme, widget, backup',
                     style: IconButton.styleFrom(side: BorderSide(color: p.line), backgroundColor: p.surface),
                     onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AppearanceScreen())),
                     icon: Icon(Icons.settings_outlined, color: p.text),

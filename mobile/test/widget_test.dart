@@ -123,6 +123,49 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('Settings: widget transparency presets, glow and the live preview', (tester) async {
+    final (state, _) = await pumpApp(tester);
+    await tester.tap(find.text('Library'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open-appearance')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const Key('widget-add')), 300, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('widget-preview')), findsOneWidget);
+    expect(state.widgetOpacity, 70);
+    await tester.tap(find.byKey(const Key('widget-preset-0')));
+    await tester.pumpAndSettle();
+    expect(state.widgetOpacity, 0);
+    expect(find.text('Fully clear'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('widget-preset-100')));
+    await tester.pumpAndSettle();
+    expect(state.widgetOpacity, 100);
+    await tester.tap(find.byKey(const Key('widget-glow')));
+    await tester.pumpAndSettle();
+    expect(state.widgetGlow, isFalse);
+    expect(state.store.getInt('skyband_widget_opacity'), 100);
+  });
+
+  testWidgets('Encrypted backup screen opens from the Library', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.text('Library'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open-backup-library')));
+    await tester.pumpAndSettle();
+    expect(find.text('Encrypted backup'), findsOneWidget);
+    expect(find.byKey(const Key('backup-create')), findsOneWidget);
+    expect(find.byKey(const Key('backup-restore')), findsOneWidget);
+    expect(find.text('No backup made from this phone yet'), findsOneWidget);
+    // Choosing a too-short passphrase is caught before anything is encrypted.
+    await tester.tap(find.byKey(const Key('backup-create')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('pass-1')), 'short');
+    await tester.enterText(find.byKey(const Key('pass-2')), 'short');
+    await tester.tap(find.byKey(const Key('pass-ok')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pass-error')), findsOneWidget);
+  });
+
   testWidgets('the drawn globe and flat map animate a move without errors', (tester) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
