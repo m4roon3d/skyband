@@ -1,0 +1,24 @@
+name: probe directory
+on:
+  push:
+    branches: [probe-dir]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          B=https://de1.api.radio-browser.info/json/stations/search
+          q() { curl -s -A skyband-probe "$B?$1" | jq -r '.[] | [.countrycode, .name, (.url_resolved|.[0:60]), .state, (if .geo_lat then "geo" else "nogeo" end), (.lastcheckok|tostring), (.clickcount|tostring)] | @tsv'; }
+          echo "== kiss (all)"; q "name=kiss&order=clickcount&reverse=true&limit=40"
+          echo "== virgin (all)"; q "name=virgin&order=clickcount&reverse=true&limit=40"
+          for spec in "GB London 51.5 -0.13" "AE Dubai 25.2 55.27" "DE Berlin 52.52 13.4" "IT Rome 41.9 12.5" "FR Paris 48.86 2.35"; do
+            set -- $spec
+            echo "== $2: what the app asks (https, hidebroken)"
+            n1=$(curl -s -A p "$B?is_https=true&hidebroken=true&geo_lat=$3&geo_long=$4&geo_distance=150000&limit=150&order=clickcount&reverse=true" | jq length)
+            n2=$(curl -s -A p "$B?is_https=true&hidebroken=true&countrycode=$1&name=$2&limit=120" | jq length)
+            nall=$(curl -s -A p "$B?hidebroken=true&countrycode=$1&limit=100000" | jq length)
+            nhttps=$(curl -s -A p "$B?is_https=true&hidebroken=true&countrycode=$1&limit=100000" | jq length)
+            ngeo=$(curl -s -A p "$B?hidebroken=true&countrycode=$1&has_geo_info=true&limit=100000" | jq length)
+            echo "RESULT nearby150km=$n1 cityname=$n2 | country total=$nall https=$nhttps withGeo=$ngeo"
+            curl -s -A p "$B?hidebroken=true&countrycode=$1&limit=100000" | jq -r '.[] | select(.name|test("kiss|virgin";"i")) | "   KV \(.name) | https=\(.url_resolved|startswith("https")) | geo=\(.geo_lat!=null) | state=\(.state) | clicks=\(.clickcount)"' | head -8
+          done
