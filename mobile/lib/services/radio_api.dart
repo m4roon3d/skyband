@@ -28,9 +28,10 @@ class RadioBrowserApi implements RadioApi {
   ];
   static const userAgent = 'skyband-android/1.0 (+https://github.com/m4roon3d/skyband)';
 
-  /// Radio Browser search with mirror failover. HTTPS streams only, broken stations hidden.
+  /// Radio Browser search with mirror failover; broken stations hidden. Plain-http streams are included:
+  /// Android can play them (about 40% of most countries' stations, e.g. Radio Kiss Kiss, 98.8 Kiss FM).
   Future<List<Map<String, dynamic>>> rawSearch(Map<String, String> params) async {
-    final q = {'is_https': 'true', 'hidebroken': 'true', 'order': 'clickcount', 'reverse': 'true', 'limit': '120', ...params};
+    final q = {'hidebroken': 'true', 'order': 'clickcount', 'reverse': 'true', 'limit': '120', ...params};
     Object? lastError;
     for (final base in mirrors) {
       try {
@@ -46,12 +47,35 @@ class RadioBrowserApi implements RadioApi {
     throw StateError('Radio Browser unreachable${lastError == null ? '' : ': $lastError'}');
   }
 
+  /// http(s) streams the phone can play directly; playlist files (.pls/.m3u/.asx) are not.
+  static bool isPlayableUrl(String url) {
+    final u = url.toLowerCase();
+    if (!u.startsWith('https://') && !u.startsWith('http://')) return false;
+    return !RegExp(r'\.(pls|m3u|asx|xspf)(\?|$)').hasMatch(u);
+  }
+
+  /// Other names a city goes by in station names and tags (same list as the web app).
+  static const cityAliases = <String, List<String>>{
+    'bengaluru': ['bangalore'], 'bangalore': ['bengaluru'], 'mumbai': ['bombay'], 'kolkata': ['calcutta'],
+    'chennai': ['madras'], 'new delhi': ['delhi'], 'delhi': ['new delhi'], 'rome': ['roma'], 'roma': ['rome'],
+    'milan': ['milano'], 'florence': ['firenze'], 'munich': ['münchen'], 'cologne': ['köln'], 'vienna': ['wien'],
+    'prague': ['praha'], 'warsaw': ['warszawa'], 'brussels': ['bruxelles'], 'copenhagen': ['københavn'],
+    'zurich': ['zürich'], 'geneva': ['genève'], 'athens': ['athina'], 'lisbon': ['lisboa'], 'moscow': ['moskva'],
+    'kyiv': ['kiev'], 'new york': ['nyc'], 'johannesburg': ['joburg'], 'bangkok': ['krung thep'],
+  };
+
+  static List<String> cityNames(String city) {
+    final c = city.trim();
+    if (c.isEmpty) return const [];
+    return [c, ...?cityAliases[c.toLowerCase()]];
+  }
+
   static List<Station> toStations(Iterable<Map<String, dynamic>> raw) {
     final seenIds = <String>{}, seenUrls = <String>{};
     final out = <Station>[];
     for (final r in raw) {
       final s = Station.fromRadioBrowser(r);
-      if (!s.url.startsWith('https://')) continue;
+      if (!isPlayableUrl(s.url)) continue;
       if (!seenIds.add(s.id) || !seenUrls.add(s.url)) continue;
       out.add(s);
     }
@@ -69,27 +93,35 @@ class RadioBrowserApi implements RadioApi {
   @override
   Future<List<Station>> stationsFor(Place place, Scope scope) async {
     final cc = place.countryCode.toUpperCase();
+    final names = cityNames(place.city);
     final queries = <Map<String, String>>[];
+    // Most stations have no coordinates (in the UK only ~1 in 5 do), so every local scope also matches
+    // the city's names and the station's recorded state/region, not just distance.
+    void byCity({String limit = '150'}) {
+      if (cc.isEmpty) return;
+      for (final n in names) {
+        queries.add({'countrycode': cc, 'name': n, 'limit': limit});
+        queries.add({'countrycode': cc, 'state': n, 'limit': limit});
+        queries.add({'countrycode': cc, 'tag': n.toLowerCase(), 'limit': '80'});
+      }
+    }
+
     switch (scope) {
       case Scope.nearby:
-        queries.add({'geo_lat': '${place.lat}', 'geo_long': '${place.lng}', 'geo_distance': '150000', 'limit': '150'});
-        if (cc.isNotEmpty) queries.add({'countrycode': cc, 'name': place.city});
-        if (cc.isNotEmpty && place.region.isNotEmpty) queries.add({'countrycode': cc, 'state': place.region, 'limit': '60'});
+        queries.add({'geo_lat': '${place.lat}', 'geo_long': '${place.lng}', 'geo_distance': '150000', 'limit': '300'});
+        byCity();
+        if (cc.isNotEmpty && place.region.isNotEmpty) queries.add({'countrycode': cc, 'state': place.region, 'limit': '150'});
       case Scope.city:
-        if (cc.isNotEmpty) {
-          queries.add({'countrycode': cc, 'name': place.city});
-          queries.add({'countrycode': cc, 'tag': place.city.toLowerCase(), 'limit': '60'});
-          queries.add({'countrycode': cc, 'state': place.city, 'limit': '60'});
-        }
-        queries.add({'geo_lat': '${place.lat}', 'geo_long': '${place.lng}', 'geo_distance': '40000', 'limit': '100'});
+        byCity(limit: '300');
+        queries.add({'geo_lat': '${place.lat}', 'geo_long': '${place.lng}', 'geo_distance': '40000', 'limit': '200'});
       case Scope.region:
-        if (cc.isNotEmpty && place.region.isNotEmpty) queries.add({'countrycode': cc, 'state': place.region});
-        if (cc.isNotEmpty) queries.add({'countrycode': cc, 'name': place.city});
-        if (queries.isEmpty) queries.add({'geo_lat': '${place.lat}', 'geo_long': '${place.lng}', 'geo_distance': '400000'});
+        if (cc.isNotEmpty && place.region.isNotEmpty) queries.add({'countrycode': cc, 'state': place.region, 'limit': '300'});
+        byCity();
+        if (cc.isEmpty || place.region.isEmpty) queries.add({'geo_lat': '${place.lat}', 'geo_long': '${place.lng}', 'geo_distance': '400000', 'limit': '300'});
       case Scope.country:
-        queries.add(cc.isNotEmpty ? {'countrycode': cc, 'limit': '200'} : {'geo_lat': '${place.lat}', 'geo_long': '${place.lng}', 'geo_distance': '800000'});
+        queries.add(cc.isNotEmpty ? {'countrycode': cc, 'limit': '500'} : {'geo_lat': '${place.lat}', 'geo_long': '${place.lng}', 'geo_distance': '800000', 'limit': '500'});
       case Scope.world:
-        queries.add({'limit': '200'});
+        queries.add({'limit': '300'});
     }
     return toStations(await _fanOut(queries));
   }

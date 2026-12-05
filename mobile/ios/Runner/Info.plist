@@ -72,5 +72,10 @@
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>skyband uses your location to find radio stations near you.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsForMedia</key>
+		<true/>
+	</dict>
 </dict>
 </plist>
