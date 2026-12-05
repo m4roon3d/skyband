@@ -3,6 +3,8 @@
 set -u
 cd "$(dirname "$0")/../../mobile"
 PKG=io.github.m4roon3d.skyband
+adb logcat -c
+adb logcat -v brief > /tmp/logcat.txt 2>&1 &
 flutter test integration_test/lock_screen_test.dart -d emulator-5554 --reporter expanded > /tmp/lock.log 2>&1 &
 TEST=$!
 dump() {
@@ -16,7 +18,7 @@ dump() {
   echo "--- notification permission ---"
   adb shell dumpsys package "$PKG" | grep -i "POST_NOTIFICATIONS" | head -3
 }
-wait_for() { for _ in $(seq 1 240); do grep -aq "$1" /tmp/lock.log && return 0; kill -0 $TEST 2>/dev/null || return 1; sleep 1; done; return 1; }
+wait_for() { for _ in $(seq 1 900); do grep -aq "$1" /tmp/logcat.txt && return 0; kill -0 $TEST 2>/dev/null || return 1; sleep 1; done; return 1; }
 if wait_for "SB|LOCK|.*READY1"; then
   sleep 5; dump "playing, notification permission NOT granted" > /tmp/dump1.txt 2>&1
   adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
@@ -27,3 +29,4 @@ if wait_for "SB|LOCK|.*READY2"; then
 fi
 wait $TEST
 echo "test exit: $?"
+grep -aiE "AudioService|MediaSession|NotificationService.*skyband|skyband.*notif|ForegroundService|startForeground|E AndroidRuntime" /tmp/logcat.txt | head -60 > /tmp/logcat_hits.txt

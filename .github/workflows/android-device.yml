@@ -80,6 +80,8 @@ jobs:
         if: always()
         run: |
           grep -a "SB|LOCK" /tmp/lock.log || true
-          cat /tmp/dump1.txt /tmp/dump2.txt 2>/dev/null || true
+          cat /tmp/dump1.txt /tmp/dump2.txt 2>/dev/null || echo "no dumps"
+          echo "---- logcat hits ----"
+          cat /tmp/logcat_hits.txt 2>/dev/null || true
           echo "---- test tail ----"
           tail -40 /tmp/lock.log || true

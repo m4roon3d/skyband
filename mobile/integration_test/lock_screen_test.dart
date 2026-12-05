@@ -41,6 +41,7 @@ void main() {
     log('notificationsEnabled=${await device.notificationsEnabled()}');
     final state = AppState(api: RadioBrowserApi(), player: JustAudioRadioPlayer(), store: await Store.open(), device: device);
     handler.onCommand = state.handleRemote;
+    await state.init();
     SurfaceSync(app: state, session: handler, device: device, art: CanvasArtMaker()).start();
 
     final station = featuredStations.firstWhere((s) => s.id == 'featured-soma-groove');
