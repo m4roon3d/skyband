@@ -96,7 +96,7 @@ class Store {
   /// Every skyband setting and collection, typed, for an encrypted backup.
   Map<String, Object?> dump() => {
         for (final k in _prefs.getKeys().where((k) => k.startsWith('skyband_') && !deviceOnly.contains(k)).toList()..sort())
-          if (_typed(_prefs.get(k)) case final v?) k: v,
+          k: ?_typed(_prefs.get(k)),
       };
 
   static Map<String, Object?>? _typed(Object? v) => switch (v) {
