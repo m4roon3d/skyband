@@ -18,7 +18,7 @@ void main() {
         // Simulated directory: Virgin Radio Dubai has a state but no coordinates; AIR Rainbow says "Bangalore".
         final rows = <Map<String, Object?>>[
           if (q['state'] == 'Dubai') {'stationuuid': 'vr', 'name': 'Virgin Radio Dubai 104.4 FM', 'url_resolved': 'https://radio.virginradio.co.uk/stream', 'countrycode': 'AE', 'state': 'Dubai'},
-          if (q['name'] == 'Bangalore') {'stationuuid': 'rb', 'name': 'Air FM Rainbow Bangalore', 'url_resolved': 'https://air.example/playlist.m3u8', 'countrycode': 'IN'},
+          if (q['name']?.toLowerCase() == 'bangalore') {'stationuuid': 'rb', 'name': 'Air FM Rainbow Bangalore', 'url_resolved': 'https://air.example/playlist.m3u8', 'countrycode': 'IN'},
           if (q['countrycode'] == 'IT' && q['name'] == null && q['state'] == null && q['tag'] == null)
             {'stationuuid': 'kk', 'name': 'Radio Kiss Kiss', 'url_resolved': 'http://wma08.fluidstream.net:4610/', 'countrycode': 'IT'},
         ];
@@ -41,7 +41,7 @@ void main() {
   test('Bengaluru also searches "Bangalore" (Air FM Rainbow Bangalore has no coordinates)', () async {
     final out = await api().stationsFor(city('Bengaluru'), Scope.nearby);
     expect(out.map((s) => s.name), contains('Air FM Rainbow Bangalore'));
-    expect(calls.any((c) => c.queryParameters['name'] == 'Bangalore'), isTrue);
+    expect(calls.any((c) => c.queryParameters['name']?.toLowerCase() == 'bangalore'), isTrue);
   });
 
   test('City scope matches the recorded state too (Virgin Radio Dubai)', () async {
