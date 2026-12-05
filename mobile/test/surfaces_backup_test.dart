@@ -147,6 +147,53 @@ void main() {
     });
   });
 
+  group('lock-screen controls', () {
+    test('first playback asks for notifications once; Settings can fix it later', () async {
+      final player = FakePlayer();
+      final device = FakeDevice()..grant = false;
+      final s = AppState(api: FakeApi(), player: player, store: await memoryStore(), device: device);
+      await s.init();
+      await s.playFrom(s.stations, s.stations.first);
+      player.status.add(PlayerStatus.playing);
+      await flush();
+      await flush();
+      expect(device.asked, 1);
+      expect(s.lockScreenControls, isFalse);
+
+      // Playing again (even after a restart) doesn't nag.
+      player.status.add(PlayerStatus.paused);
+      player.status.add(PlayerStatus.playing);
+      await flush();
+      expect(device.asked, 1);
+      final again = AppState(api: FakeApi(), player: FakePlayer(), store: s.store, device: device);
+      await again.ensureLockScreenControls();
+      expect(device.asked, 1);
+      again.dispose();
+
+      // The Settings button: Android refuses to ask again, so the system page opens.
+      await s.fixLockScreenControls();
+      expect(device.openedSettings, 1);
+      device.notifications = true; // the user switched them on there
+      await s.refreshLockScreenControls();
+      expect(s.lockScreenControls, isTrue);
+      s.dispose();
+    });
+
+    test('nothing is asked when notifications are already on', () async {
+      final player = FakePlayer();
+      final device = FakeDevice()..notifications = true;
+      final s = AppState(api: FakeApi(), player: player, store: await memoryStore(), device: device);
+      await s.init();
+      await s.playFrom(s.stations, s.stations.first);
+      player.status.add(PlayerStatus.playing);
+      await flush();
+      await flush();
+      expect(device.asked, 0);
+      expect(s.lockScreenControls, isTrue);
+      s.dispose();
+    });
+  });
+
   group('SurfaceSync', () {
     test('lock screen and widget follow the station, status, favourite and widget style', () async {
       final player = FakePlayer();

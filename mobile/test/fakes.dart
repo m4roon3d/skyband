@@ -156,6 +156,23 @@ class FakeDevice implements DeviceBridge {
   final saved = <String, Uint8List>{};
   Uint8List? toOpen;
   bool pinOk = true;
+  bool notifications = false;
+  bool grant = true;
+  int asked = 0;
+  int openedSettings = 0;
+
+  @override
+  Future<bool> notificationsEnabled() async => notifications;
+
+  @override
+  Future<bool> requestNotifications() async {
+    asked++;
+    if (grant) notifications = true;
+    return notifications;
+  }
+
+  @override
+  Future<void> openNotificationSettings() async => openedSettings++;
 
   @override
   Stream<String> get commands => commandsCtl.stream;

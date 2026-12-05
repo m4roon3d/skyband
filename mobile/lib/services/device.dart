@@ -64,6 +64,15 @@ abstract class DeviceBridge {
   /// Whether at least one skyband widget is on the home screen.
   Future<bool> hasWidget();
 
+  /// Whether skyband may post notifications. The playback notification is what Android shows on the lock screen.
+  Future<bool> notificationsEnabled();
+
+  /// Asks for notification permission (Android 13+). True when notifications are on afterwards.
+  Future<bool> requestNotifications();
+
+  /// Opens skyband's notification settings, for when the permission was refused before.
+  Future<void> openNotificationSettings();
+
   /// Opens the system "Save to…" picker. True when the file was written.
   Future<bool> saveFile(String name, Uint8List bytes);
 
@@ -113,6 +122,31 @@ class MethodChannelDeviceBridge implements DeviceBridge {
     } catch (_) {
       return false;
     }
+  }
+
+  @override
+  Future<bool> notificationsEnabled() async {
+    try {
+      return await _widget.invokeMethod<bool>('notificationsEnabled') ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  @override
+  Future<bool> requestNotifications() async {
+    try {
+      return await _widget.invokeMethod<bool>('requestNotifications') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> openNotificationSettings() async {
+    try {
+      await _widget.invokeMethod<bool>('openNotificationSettings');
+    } catch (_) {}
   }
 
   @override

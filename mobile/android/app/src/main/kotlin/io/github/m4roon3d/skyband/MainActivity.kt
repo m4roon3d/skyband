@@ -1,11 +1,14 @@
 package io.github.m4roon3d.skyband
 
+import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -16,6 +19,7 @@ class MainActivity : AudioServiceActivity() {
     private var widgetChannel: MethodChannel? = null
     private var pendingFile: MethodChannel.Result? = null
     private var pendingBytes: ByteArray? = null
+    private var pendingPermission: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +62,11 @@ class MainActivity : AudioServiceActivity() {
                     }
                     "hasWidget" -> result.success(SkybandWidgetProvider.ids(applicationContext).isNotEmpty())
                     "pin" -> result.success(requestPin())
+                    "notificationsEnabled" -> result.success(notificationsEnabled())
+                    "requestNotifications" -> requestNotifications(result)
+                    "openNotificationSettings" -> {
+                        result.success(openNotificationSettings())
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -89,6 +98,45 @@ class MainActivity : AudioServiceActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /** The media notification is what Android turns into lock-screen controls. */
+    private fun notificationsEnabled(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return true
+        val nm = getSystemService(NotificationManager::class.java) ?: return true
+        return nm.areNotificationsEnabled()
+    }
+
+    private fun requestNotifications(result: MethodChannel.Result) {
+        if (notificationsEnabled()) {
+            result.success(true)
+            return
+        }
+        if (Build.VERSION.SDK_INT < 33 || pendingPermission != null) {
+            result.success(false)
+            return
+        }
+        pendingPermission = result
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFY)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_NOTIFY) return
+        pendingPermission?.success(notificationsEnabled())
+        pendingPermission = null
+    }
+
+    private fun openNotificationSettings(): Boolean = try {
+        val i = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(android.net.Uri.parse("package:$packageName"))
+        }
+        startActivity(i)
+        true
+    } catch (e: Exception) {
+        false
     }
 
     private fun requestPin(): Boolean {
@@ -151,6 +199,7 @@ class MainActivity : AudioServiceActivity() {
     companion object {
         private const val REQ_SAVE = 4101
         private const val REQ_OPEN = 4102
+        private const val REQ_NOTIFY = 4103
         private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
 
         /** Survives activity recreation; read once by Dart at start. */
