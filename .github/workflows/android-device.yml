@@ -46,3 +46,40 @@ jobs:
           grep -a "SB|" /tmp/device.log || true
           echo "---- tail ----"
           tail -60 /tmp/device.log || true
+
+  lock-screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+        working-directory: mobile
+      - name: Play on an emulator and ask Android about the media session
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none
+          script: bash .github/scripts/lockscreen_probe.sh
+      - name: Report
+        if: always()
+        run: |
+          grep -a "SB|LOCK" /tmp/lock.log || true
+          cat /tmp/dump1.txt /tmp/dump2.txt 2>/dev/null || true
+          echo "---- test tail ----"
+          tail -40 /tmp/lock.log || true
