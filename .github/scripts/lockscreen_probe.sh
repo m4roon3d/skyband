@@ -19,13 +19,13 @@ dump() {
   adb shell dumpsys package "$PKG" | grep -i "POST_NOTIFICATIONS" | head -3
 }
 wait_for() { for _ in $(seq 1 900); do grep -aq "$1" /tmp/logcat.txt && return 0; kill -0 $TEST 2>/dev/null || return 1; sleep 1; done; return 1; }
-if wait_for "SB|LOCK|.*READY1"; then
-  sleep 5; dump "playing, notification permission NOT granted" > /tmp/dump1.txt 2>&1
+# Playback starts ~3 s before Android pushes skyband's session to the top; the test pauses at ~38 s and
+# plays again at ~41 s, then holds until ~77 s.
+if wait_for "Pushing session to top.*io.github.m4roon3d.skyband"; then
+  sleep 12; dump "playing, notification permission NOT granted" > /tmp/dump1.txt 2>&1
   adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS
-  echo "granted POST_NOTIFICATIONS"
-fi
-if wait_for "SB|LOCK|.*READY2"; then
-  sleep 5; dump "playing, notification permission granted" > /tmp/dump2.txt 2>&1
+  echo "granted POST_NOTIFICATIONS" >> /tmp/dump1.txt
+  sleep 38; dump "playing again after pause/play, permission granted" > /tmp/dump2.txt 2>&1
 fi
 wait $TEST
 echo "test exit: $?"
