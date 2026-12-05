@@ -10,7 +10,9 @@ Map-first, like the web app: the map *is* the home screen.
 - **Discover:** search, Featured, All India Radio, 8 mood stations, Quick hop cities.
 - **Now Playing:** track names (SomaFM, KEXP), signal, Save, Share, sleep timer, wake-up alarm, ambient mixer (Soft Rain, Vinyl Warmth, Night Hum, synthesised on the phone), auto-skip.
 - **Library:** World Passport, listening stats, Saved and Log. **Appearance:** Midnight, Daylight, Aurora and Saffron themes, follow day and night, 5 app fonts, default map view, shading on/off.
-- Background playback with notification, lock-screen and headset controls; the last station is remembered and never autoplayed.
+- **Lock screen and notification:** previous / play-pause / next, plus **Save** (heart) and **Stop**, with the track name when the station publishes one and themed station artwork. Headset, Bluetooth and car buttons work too. The last station is remembered and never autoplayed.
+- **Home-screen widget:** artwork, what's on, save, previous / play / next. Resize it to one row for a slim player. **Settings › Home screen widget** sets the background from fully clear to solid (with Clear / Glass / Frosted / Solid presets and a live preview), toggles the aurora glow, and can add it to your home screen. When skyband is closed, the widget's play button opens it and resumes the last station.
+- **Encrypted backup:** Library › 🔒 (or Settings › Encrypted backup) saves saved stations, passport, log, listening stats and settings to a `.skyband` file locked with your passphrase (AES-256-GCM, key from PBKDF2-HMAC-SHA256, 310 000 rounds), anywhere the system picker can reach (Drive, Files, email). Restoring adds stations and stamps to what's already there; settings are replaced. The wake-up alarm stays on the phone it was set on.
 
 ## Build
 

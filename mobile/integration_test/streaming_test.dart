@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:integration_test/integration_test.dart';
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 import 'package:skyband/data/catalogue.dart';
 import 'package:skyband/models/place.dart';
 import 'package:skyband/models/station.dart';
@@ -20,7 +19,6 @@ void main() {
   late JustAudioRadioPlayer player;
 
   setUpAll(() async {
-    await JustAudioBackground.init(androidNotificationChannelId: 'io.github.m4roon3d.skyband.test', androidNotificationChannelName: 'test');
     player = JustAudioRadioPlayer();
   });
 
@@ -66,7 +64,7 @@ void main() {
       raw.playbackEventStream.listen((e) => print('SB|probe|event ${e.processingState.name} err=${e.errorCode} ${e.errorMessage}'), onError: (Object e) => print('SB|probe|ERROR $e'));
       for (final url in ['https://ice1.somafm.com/groovesalad-128-mp3', 'https://stream.radioparadise.com/aac-128']) {
         for (final mode in ['single', 'playlist']) {
-          final src = AudioSource.uri(Uri.parse(url), tag: MediaItem(id: '$mode$url', title: 'probe'));
+          final src = AudioSource.uri(Uri.parse(url), tag: '$mode$url');
           try {
             if (mode == 'single') {
               await raw.setAudioSource(src);

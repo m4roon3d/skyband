@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Now playing on skyband, with save, skip and play. Background transparency is set in skyband › Appearance.</string>
+    <string name="widget_tap_to_tune">Tap play to tune in</string>
+    <string name="widget_tap_to_resume">Tap play to pick up where you left off</string>
+    <string name="widget_live">● LIVE</string>
+    <string name="widget_tuning">TUNING…</string>
+    <string name="widget_paused">PAUSED</string>
+    <string name="widget_play">Play</string>
+    <string name="widget_pause">Pause</string>
+    <string name="widget_next">Next station</string>
+    <string name="widget_previous">Previous station</string>
+    <string name="widget_save">Save station</string>
+    <string name="widget_unsave">Remove from saved</string>
+    <string name="widget_open">Open skyband</string>
+</resources>

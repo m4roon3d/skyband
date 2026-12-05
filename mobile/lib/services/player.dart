@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'package:just_audio/just_audio.dart';
-import 'package:just_audio_background/just_audio_background.dart';
 
 import '../models/station.dart';
 
@@ -26,8 +25,8 @@ abstract class RadioPlayer {
   Future<void> dispose();
 }
 
-/// Background-capable player: a notification with play/pause/next/previous,
-/// lock-screen and headset controls come from just_audio_background.
+/// The audio engine. The notification, lock-screen, headset and home-screen widget controls
+/// come from [SkybandAudioHandler] (audio_service), which mirrors AppState rather than this class.
 class JustAudioRadioPlayer implements RadioPlayer {
   JustAudioRadioPlayer() {
     _subs.add(_player.playerStateStream.listen((s) {
@@ -99,16 +98,7 @@ class JustAudioRadioPlayer implements RadioPlayer {
     }
   }
 
-  static AudioSource _source(Station s) => AudioSource.uri(
-        Uri.parse(s.url),
-        tag: MediaItem(
-          id: s.id,
-          title: s.name,
-          album: s.place.isEmpty ? 'skyband' : s.place,
-          artist: s.quality,
-          artUri: s.favicon.startsWith('https://') ? Uri.tryParse(s.favicon) : null,
-        ),
-      );
+  static AudioSource _source(Station s) => AudioSource.uri(Uri.parse(s.url), tag: s.id);
 
   @override
   Stream<PlayerStatus> get statusStream => _status.stream;

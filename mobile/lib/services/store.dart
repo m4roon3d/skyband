@@ -88,4 +88,65 @@ class Store {
   }
 
   Future<void> setJson(String key, Object? value) => _prefs.setString(key, jsonEncode(value));
+
+  // ---------------------------------------------------------------- backup
+  /// Keys that belong to this phone only and never go into a backup.
+  static const deviceOnly = {'skyband_alarm', 'skyband_last_backup'};
+
+  /// Every skyband setting and collection, typed, for an encrypted backup.
+  Map<String, Object?> dump() => {
+        for (final k in _prefs.getKeys().where((k) => k.startsWith('skyband_') && !deviceOnly.contains(k)).toList()..sort())
+          if (_typed(_prefs.get(k)) case final v?) k: v,
+      };
+
+  static Map<String, Object?>? _typed(Object? v) => switch (v) {
+        String() => {'t': 's', 'v': v},
+        bool() => {'t': 'b', 'v': v},
+        int() => {'t': 'i', 'v': v},
+        double() => {'t': 'd', 'v': v},
+        List() => {'t': 'l', 'v': v.map((e) => '$e').toList()},
+        _ => null,
+      };
+
+  /// Reads one value back from [dump]'s format. Null for anything malformed.
+  static Object? untyped(Object? entry) {
+    if (entry is! Map) return null;
+    return switch ((entry['t'], entry['v'])) {
+      ('s', final String v) => v,
+      ('b', final bool v) => v,
+      ('i', final int v) => v,
+      ('d', final num v) => v.toDouble(),
+      ('l', final List<Object?> v) => v.map((e) => '$e').toList(),
+      _ => null,
+    };
+  }
+
+  /// Writes one restored value with its original type. Only skyband keys are accepted.
+  Future<void> putRaw(String key, Object value) async {
+    if (!key.startsWith('skyband_') || deviceOnly.contains(key)) return;
+    switch (value) {
+      case String():
+        await _prefs.setString(key, value);
+      case bool():
+        await _prefs.setBool(key, value);
+      case int():
+        await _prefs.setInt(key, value);
+      case double():
+        await _prefs.setDouble(key, value);
+      case List<String>():
+        await _prefs.setStringList(key, value);
+    }
+  }
+
+  /// Stations stored as a JSON string (the format of saved stations and the log).
+  static List<Station> parseStations(Object? jsonText) {
+    if (jsonText is! String) return [];
+    try {
+      final raw = jsonDecode(jsonText);
+      if (raw is! List) return [];
+      return raw.whereType<Map<String, dynamic>>().map(Station.fromJson).where((s) => s.url.isNotEmpty).toList();
+    } catch (_) {
+      return [];
+    }
+  }
 }
