@@ -110,6 +110,10 @@ class AppState extends ChangeNotifier {
   final DateTime Function() _now;
   final _subs = <StreamSubscription<Object?>>[];
   final _ready = Completer<void>();
+  bool _notifyChecked = false;
+
+  /// Null until checked. False means Android is hiding the playback notification, and with it the lock-screen controls.
+  bool? lockScreenControls;
 
   /// A station that hasn't made a sound this long after tuning is treated as dead (and skipped if auto-skip is on).
   static const stallLimit = Duration(seconds: 12);
@@ -631,6 +635,38 @@ class AppState extends ChangeNotifier {
   Future<void> previous() => player.previous();
 
   // ---------------------------------------------------------------- lock screen, headset, widget
+  /// The first time something plays, make sure Android lets the playback notification show:
+  /// on Android 13+ that needs the notification permission, and the lock-screen player is built from it.
+  /// Asks once; after that, Settings shows the state and a way to turn it on.
+  Future<void> ensureLockScreenControls() async {
+    final d = device;
+    if (d == null) return;
+    var on = await d.notificationsEnabled();
+    if (!on && store.getBool('skyband_asked_notifications') != true) {
+      unawaited(store.setBool('skyband_asked_notifications', true));
+      on = await d.requestNotifications();
+    }
+    lockScreenControls = on;
+    notifyListeners();
+  }
+
+  /// From Settings: ask again, or open the system page when Android won't ask any more.
+  Future<void> fixLockScreenControls() async {
+    final d = device;
+    if (d == null) return;
+    if (!await d.requestNotifications()) await d.openNotificationSettings();
+    lockScreenControls = await d.notificationsEnabled();
+    notifyListeners();
+  }
+
+  /// Re-reads the setting (when coming back from system settings).
+  Future<void> refreshLockScreenControls() async {
+    final d = device;
+    if (d == null) return;
+    lockScreenControls = await d.notificationsEnabled();
+    notifyListeners();
+  }
+
   /// Commands from the lock screen, notification, headset and home-screen widget.
   Future<void> handleRemote(String command) async {
     // A widget tap can open the app with "play" before the saved station is loaded.
@@ -669,6 +705,10 @@ class AppState extends ChangeNotifier {
 
   void _onStatus(PlayerStatus s) {
     status = s;
+    if (s == PlayerStatus.playing && !_notifyChecked) {
+      _notifyChecked = true;
+      unawaited(ensureLockScreenControls());
+    }
     _stallTimer?.cancel();
     final c = current;
     if (s == PlayerStatus.loading && c != null) {
