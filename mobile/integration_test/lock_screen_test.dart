@@ -27,7 +27,7 @@ void main() {
     final handler = await AudioService.init(
       builder: SkybandAudioHandler.new,
       config: const AudioServiceConfig(
-        androidNotificationChannelId: 'io.github.m4roon3d.skyband.playback',
+        androidNotificationChannelId: 'io.github.m4roon3d.skyband.nowplaying',
         androidNotificationChannelName: 'skyband playback',
         androidNotificationIcon: 'drawable/ic_stat_skyband',
         androidNotificationOngoing: true,

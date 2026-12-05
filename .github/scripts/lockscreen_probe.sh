@@ -13,6 +13,8 @@ dump() {
   adb shell dumpsys media_session | grep -A25 -i "$PKG" | head -60
   echo "--- notification (skyband) ---"
   adb shell dumpsys notification --noredact | grep -B2 -A30 "pkg=$PKG" | head -90
+  echo "--- channel ---"
+  adb shell dumpsys notification | grep -i "skyband.nowplaying\|skyband.playback" | head -6
   echo "--- foreground services ---"
   adb shell dumpsys activity services "$PKG" | grep -iE "isForeground|foregroundId|ServiceRecord" | head -10
   echo "--- notification permission ---"

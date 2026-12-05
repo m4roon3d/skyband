@@ -2,6 +2,7 @@ package io.github.m4roon3d.skyband
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
@@ -42,6 +43,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        createPlaybackChannel()
         val messenger = flutterEngine.dartExecutor.binaryMessenger
 
         widgetChannel = MethodChannel(messenger, SkybandWidgetProvider.CHANNEL).also { ch ->
@@ -98,6 +100,27 @@ class MainActivity : AudioServiceActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /**
+     * audio_service makes its channel "low" (silent) importance, and some phones (Vivo, Xiaomi, Oppo…) fold
+     * silent notifications away and leave them off the lock screen. Created here first, before Dart starts,
+     * the channel is normal importance but still makes no sound and no vibration, and shows on the lock screen.
+     */
+    private fun createPlaybackChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        nm.deleteNotificationChannel(OLD_PLAYBACK_CHANNEL)
+        if (nm.getNotificationChannel(PLAYBACK_CHANNEL) != null) return
+        val ch = NotificationChannel(PLAYBACK_CHANNEL, "Now playing", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "Play, skip and save from the lock screen and notification shade"
+            setSound(null, null)
+            enableVibration(false)
+            enableLights(false)
+            setShowBadge(false)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+        }
+        nm.createNotificationChannel(ch)
     }
 
     /** The media notification is what Android turns into lock-screen controls. */
@@ -200,6 +223,10 @@ class MainActivity : AudioServiceActivity() {
         private const val REQ_SAVE = 4101
         private const val REQ_OPEN = 4102
         private const val REQ_NOTIFY = 4103
+
+        /** Must match androidNotificationChannelId in Dart (main.dart). */
+        const val PLAYBACK_CHANNEL = "io.github.m4roon3d.skyband.nowplaying"
+        private const val OLD_PLAYBACK_CHANNEL = "io.github.m4roon3d.skyband.playback"
         private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
 
         /** Survives activity recreation; read once by Dart at start. */

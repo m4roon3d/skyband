@@ -28,8 +28,8 @@ Future<void> main() async {
   final handler = await AudioService.init(
     builder: SkybandAudioHandler.new,
     config: const AudioServiceConfig(
-      androidNotificationChannelId: 'io.github.m4roon3d.skyband.playback',
-      androidNotificationChannelName: 'skyband playback',
+      androidNotificationChannelId: 'io.github.m4roon3d.skyband.nowplaying',
+      androidNotificationChannelName: 'Now playing',
       androidNotificationChannelDescription: 'Now playing, with play, skip and save controls',
       androidNotificationIcon: 'drawable/ic_stat_skyband',
       androidNotificationOngoing: true,
