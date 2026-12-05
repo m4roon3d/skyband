@@ -1,0 +1,19 @@
+name: probe bengaluru
+on:
+  push:
+    branches: [probe-blr]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          B=https://de1.api.radio-browser.info/json/stations/search
+          q() { curl -s -A skyband-probe "$B?$1" | jq -r '.[] | [.name, (.url_resolved|.[0:70]), .state, (.geo_lat|tostring), .codec, (.lastcheckok|tostring), (.clickcount|tostring)] | @tsv'; }
+          echo "== state=Karnataka (all, incl http, incl broken)"; q "countrycode=IN&state=Karnataka&order=clickcount&reverse=true&limit=200"
+          echo "== name=bangalore"; q "countrycode=IN&name=bangalore&order=clickcount&reverse=true&limit=100"
+          echo "== name=bengaluru"; q "countrycode=IN&name=bengaluru&order=clickcount&reverse=true&limit=100"
+          echo "== tag=bangalore"; q "countrycode=IN&tag=bangalore&order=clickcount&reverse=true&limit=100"
+          echo "== name=91.1"; q "countrycode=IN&name=91.1&limit=50"
+          echo "== name=radio city"; q "countrycode=IN&name=radio%20city&limit=50"
+          echo "== name=mirchi"; q "countrycode=IN&name=mirchi&limit=50"
+          echo "== geo 60km"; q "geo_lat=12.97&geo_long=77.59&geo_distance=60000&limit=200"
