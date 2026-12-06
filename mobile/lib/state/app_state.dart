@@ -11,6 +11,7 @@ import '../models/place.dart';
 import '../models/station.dart';
 import '../services/ambient.dart';
 import '../services/device.dart';
+import '../services/error_log.dart';
 import '../services/now_playing.dart';
 import '../services/player.dart';
 import '../services/radio_api.dart';
@@ -124,6 +125,7 @@ class AppState extends ChangeNotifier {
         'Station': current?.name ?? 'none',
         ...?sessionReport?.call(),
         ...await (device?.diagnose() ?? Future.value(const <String, String>{})),
+        'Errors': ErrorLog.entries.isEmpty ? 'none' : ErrorLog.entries.join(' | '),
       };
 
   /// A station that hasn't made a sound this long after tuning is treated as dead (and skipped if auto-skip is on).

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:geolocator/geolocator.dart';
 import 'package:audio_service/audio_service.dart';
@@ -10,6 +11,7 @@ import 'geo/astro.dart';
 import 'services/ambient.dart';
 import 'services/art.dart';
 import 'services/device.dart';
+import 'services/error_log.dart';
 import 'services/media_session.dart';
 import 'services/now_playing.dart';
 import 'services/player.dart';
@@ -21,6 +23,12 @@ import 'ui/globe.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Keep uncaught errors (e.g. a refused foreground start) for Settings › Lock screen › Check.
+  final previous = PlatformDispatcher.instance.onError;
+  PlatformDispatcher.instance.onError = (e, s) {
+    ErrorLog.add(e);
+    return previous?.call(e, s) ?? false;
+  };
   tzdata.initializeTimeZones();
   markTimeZonesReady();
   await LandData.load();
