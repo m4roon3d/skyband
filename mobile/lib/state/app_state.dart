@@ -115,6 +115,17 @@ class AppState extends ChangeNotifier {
   /// Null until checked. False means Android is hiding the playback notification, and with it the lock-screen controls.
   bool? lockScreenControls;
 
+  /// The media session as skyband publishes it (set in main.dart from the audio handler).
+  Map<String, String> Function()? sessionReport;
+
+  /// Settings › Lock screen › Check: what skyband publishes and what Android reports, to copy and share.
+  Future<Map<String, String>> lockScreenReport() async => {
+        'skyband status': status.name,
+        'Station': current?.name ?? 'none',
+        ...?sessionReport?.call(),
+        ...await (device?.diagnose() ?? Future.value(const <String, String>{})),
+      };
+
   /// A station that hasn't made a sound this long after tuning is treated as dead (and skipped if auto-skip is on).
   static const stallLimit = Duration(seconds: 12);
 

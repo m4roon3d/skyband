@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'common.dart';
@@ -30,6 +31,32 @@ class _LockScreenStatusState extends State<LockScreenStatus> with WidgetsBinding
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) AppScope.read(context).refreshLockScreenControls();
+  }
+
+  Future<void> _check(BuildContext context) async {
+    final report = await AppScope.read(context).lockScreenReport();
+    if (!context.mounted) return;
+    final text = report.entries.map((e) => '${e.key}: ${e.value}').join('\n');
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Lock screen check'),
+        content: SingleChildScrollView(
+          child: SelectableText(text, key: const Key('lock-report'), style: const TextStyle(fontSize: 12.5, height: 1.4)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Clipboard.setData(ClipboardData(text: 'skyband lock screen check\n$text'));
+              Navigator.pop(c);
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Copied. Paste it to Claude.')));
+            },
+            child: const Text('Copy'),
+          ),
+          FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Close')),
+        ],
+      ),
+    );
   }
 
   @override
@@ -65,6 +92,16 @@ class _LockScreenStatusState extends State<LockScreenStatus> with WidgetsBinding
                   ? 'Android is hiding skyband’s notifications, and the lock-screen player comes from them. Turn them on to get play, skip and save on your lock screen.'
                   : 'Play a station, then lock your phone. Still nothing? Your phone’s own lock-screen settings may hide media or notifications.',
               style: TextStyle(fontSize: 12.5, height: 1.35, color: p.muted),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const Key('lock-check'),
+                style: TextButton.styleFrom(foregroundColor: p.accent, padding: EdgeInsets.zero),
+                onPressed: () => _check(context),
+                icon: const Icon(Icons.troubleshoot, size: 18),
+                label: const Text('Check (while a station plays)'),
+              ),
             ),
             if (off) ...[
               const SizedBox(height: 10),

@@ -47,6 +47,13 @@ Future<void> main() async {
     device: device,
   );
   handler.onCommand = state.handleRemote;
+  state.sessionReport = () {
+    final s = handler.playbackState.value;
+    return {
+      'Session': 'playing ${s.playing}, ${s.processingState.name}, ${s.controls.length} buttons',
+      'Session item': handler.mediaItem.value?.title ?? 'none',
+    };
+  };
   SurfaceSync(app: state, session: handler, device: device, art: CanvasArtMaker()).start();
   runApp(SkybandApp(state: state));
   unawaited(state.init());

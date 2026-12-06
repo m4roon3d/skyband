@@ -179,6 +179,17 @@ void main() {
       s.dispose();
     });
 
+    test('the Check report combines skyband, the session and Android', () async {
+      final s = AppState(api: FakeApi(), player: FakePlayer(), store: await memoryStore(), device: FakeDevice());
+      await s.init();
+      s.sessionReport = () => {'Session': 'playing true'};
+      final r = await s.lockScreenReport();
+      expect(r['skyband status'], 'idle');
+      expect(r['Session'], 'playing true');
+      expect(r['Player notification'], 'posted');
+      s.dispose();
+    });
+
     test('nothing is asked when notifications are already on', () async {
       final player = FakePlayer();
       final device = FakeDevice()..notifications = true;
