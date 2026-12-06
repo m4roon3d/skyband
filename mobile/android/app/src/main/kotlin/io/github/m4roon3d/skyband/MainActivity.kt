@@ -66,6 +66,7 @@ class MainActivity : AudioServiceActivity() {
                     "pin" -> result.success(requestPin())
                     "notificationsEnabled" -> result.success(notificationsEnabled())
                     "requestNotifications" -> requestNotifications(result)
+                    "diagnose" -> result.success(diagnose())
                     "openNotificationSettings" -> {
                         result.success(openNotificationSettings())
                     }
@@ -121,6 +122,49 @@ class MainActivity : AudioServiceActivity() {
             lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
         nm.createNotificationChannel(ch)
+    }
+
+    /** What Android reports about skyband's player notification, service and restrictions. For Settings › Lock screen › Check. */
+    private fun diagnose(): Map<String, Any?> {
+        val out = linkedMapOf<String, Any?>()
+        out["Phone"] = "${Build.MANUFACTURER} ${Build.MODEL}"
+        out["Android"] = "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+        out["Build"] = Build.DISPLAY
+        out["Installed from"] = try {
+            if (Build.VERSION.SDK_INT >= 30) packageManager.getInstallSourceInfo(packageName).installingPackageName ?: "unknown"
+            else @Suppress("DEPRECATION") packageManager.getInstallerPackageName(packageName) ?: "unknown"
+        } catch (e: Exception) { "unknown" }
+        out["Notifications allowed"] = notificationsEnabled()
+        val nm = getSystemService(NotificationManager::class.java)
+        if (nm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val ch = nm.getNotificationChannel(PLAYBACK_CHANNEL)
+            out["Channel"] = if (ch == null) "missing" else
+                "importance ${ch.importance}, lock screen ${ch.lockscreenVisibility}, sound ${if (ch.sound == null) "none" else "yes"}"
+            out["Other channels"] = nm.notificationChannels.filter { it.id != PLAYBACK_CHANNEL }
+                .joinToString { "${it.id.substringAfterLast('.')}:${it.importance}" }.ifEmpty { "none" }
+        }
+        if (nm != null) {
+            val posted = try { nm.activeNotifications.toList() } catch (e: Exception) { emptyList() }
+            out["Notifications showing"] = posted.size
+            out["Player notification"] = posted.firstOrNull { Build.VERSION.SDK_INT < 26 || it.notification.channelId == PLAYBACK_CHANNEL }?.let { sbn ->
+                val n = sbn.notification
+                val style = n.extras?.getString("android.template")?.substringAfterLast('$') ?: "none"
+                val session = if (n.extras?.containsKey("android.mediaSession") == true) "with session" else "NO session"
+                "posted (id ${sbn.id}, ${style}, ${session}, ongoing ${(n.flags and android.app.Notification.FLAG_ONGOING_EVENT) != 0}, foreground ${(n.flags and android.app.Notification.FLAG_FOREGROUND_SERVICE) != 0})"
+            } ?: "NOT posted"
+        }
+        val am = getSystemService(android.app.ActivityManager::class.java)
+        @Suppress("DEPRECATION")
+        val svc = try { am?.getRunningServices(50)?.firstOrNull { it.service.className.endsWith("AudioService") } } catch (e: Exception) { null }
+        out["Player service"] = if (svc == null) "not running" else "running, foreground ${svc.foreground}"
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        out["Battery optimisation"] = if (pm?.isIgnoringBatteryOptimizations(packageName) == true) "off (unrestricted)" else "on"
+        if (Build.VERSION.SDK_INT >= 28) {
+            val usm = getSystemService(android.app.usage.UsageStatsManager::class.java)
+            out["Standby bucket"] = usm?.appStandbyBucket
+        }
+        if (Build.VERSION.SDK_INT >= 28) out["Background restricted"] = am?.isBackgroundRestricted
+        return out
     }
 
     /** The media notification is what Android turns into lock-screen controls. */

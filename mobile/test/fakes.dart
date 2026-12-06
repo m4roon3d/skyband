@@ -175,6 +175,9 @@ class FakeDevice implements DeviceBridge {
   Future<void> openNotificationSettings() async => openedSettings++;
 
   @override
+  Future<Map<String, String>> diagnose() async => {'Player notification': 'posted'};
+
+  @override
   Stream<String> get commands => commandsCtl.stream;
 
   @override

@@ -70,6 +70,9 @@ abstract class DeviceBridge {
   /// Asks for notification permission (Android 13+). True when notifications are on afterwards.
   Future<bool> requestNotifications();
 
+  /// What Android reports about the player notification, service and restrictions (label → value).
+  Future<Map<String, String>> diagnose();
+
   /// Opens skyband's notification settings, for when the permission was refused before.
   Future<void> openNotificationSettings();
 
@@ -139,6 +142,16 @@ class MethodChannelDeviceBridge implements DeviceBridge {
       return await _widget.invokeMethod<bool>('requestNotifications') ?? false;
     } catch (_) {
       return false;
+    }
+  }
+
+  @override
+  Future<Map<String, String>> diagnose() async {
+    try {
+      final m = await _widget.invokeMapMethod<String, Object?>('diagnose') ?? const {};
+      return {for (final e in m.entries) e.key: '${e.value}'};
+    } catch (e) {
+      return {'Error': '$e'};
     }
   }
 
