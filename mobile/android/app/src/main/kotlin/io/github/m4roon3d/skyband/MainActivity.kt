@@ -164,7 +164,19 @@ class MainActivity : AudioServiceActivity() {
             out["Standby bucket"] = usm?.appStandbyBucket
         }
         if (Build.VERSION.SDK_INT >= 28) out["Background restricted"] = am?.isBackgroundRestricted
+        out["Log"] = recentLog()
         return out
+    }
+
+    /** skyband's own recent log lines about the player service, notifications and audio (apps may read their own log). */
+    private fun recentLog(): String = try {
+        val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "1500", "--pid=${android.os.Process.myPid()}"))
+        val keep = Regex("(?i)foreground|startForeground|AudioService|AudioHardening|notification|FGS|Exception|denied|not allowed|focus")
+        val lines = p.inputStream.bufferedReader().readLines().filter { keep.containsMatchIn(it) }
+        p.destroy()
+        if (lines.isEmpty()) "nothing relevant" else lines.takeLast(25).joinToString("\n") { it.take(300) }
+    } catch (e: Exception) {
+        "unavailable (${e.message})"
     }
 
     /** The media notification is what Android turns into lock-screen controls. */
