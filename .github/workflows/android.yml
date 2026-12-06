@@ -60,6 +60,18 @@ jobs:
           fi
       - name: Build APK
         run: flutter build apk --release --build-number=${{ github.run_number }}
+      - name: Check run-time icons survived resource shrinking
+        working-directory: mobile
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          AAPT2=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2
+          RES=$("$AAPT2" dump resources "$APK")
+          missing=0
+          for n in ic_stat_skyband ic_lock_heart ic_lock_heart_outline audio_service_play_arrow audio_service_pause \
+                   audio_service_skip_next audio_service_skip_previous audio_service_stop; do
+            if echo "$RES" | grep -q "drawable/$n\b"; then echo "ok  $n"; else echo "::error::drawable/$n missing from the release APK"; missing=1; fi
+          done
+          exit $missing
       - name: Verify signature
         run: |
           APK=build/app/outputs/flutter-apk/app-release.apk

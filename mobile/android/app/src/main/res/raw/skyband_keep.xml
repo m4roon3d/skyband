@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Icons the lock screen and notification look up by name from Dart: keep them through resource shrinking. -->
+<!-- Icons that are only looked up by name at run time (by audio_service, from names passed in Dart), so the
+     resource shrinker can't see they're used. Without them the media notification can't be built: no lock-screen
+     controls, no foreground service, and on Android 17 the audio is muted once the phone is idle. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_stat_skyband,@drawable/ic_lock_heart,@drawable/ic_lock_heart_outline" />
+    tools:keep="@drawable/ic_stat_skyband,@drawable/ic_lock_heart,@drawable/ic_lock_heart_outline,@drawable/audio_service_*" />
