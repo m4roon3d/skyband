@@ -942,9 +942,9 @@ class AppState extends ChangeNotifier {
       final text = await client.fetch(src);
       if (_disposed || current != s) return;
       if (text.isEmpty) return; // the stream's own title (if any) stays
-      final s = Song.parse(text, source: SongSource.feed);
-      if (s.display != song?.display) {
-        _setSong(s);
+      final fed = Song.parse(text, source: SongSource.feed);
+      if (fed.display != song?.display) {
+        _setSong(fed);
         notifyListeners();
       }
     }
