@@ -13,6 +13,9 @@ abstract class RadioPlayer {
   Stream<PlayerStatus> get statusStream;
   Stream<int?> get indexStream;
 
+  /// The song title the station puts in its stream (ICY "StreamTitle"), raw. Many stations send one.
+  Stream<String?> get titleStream;
+
   /// What the audio engine is doing right now (not the last event): used to double-check before skipping.
   PlayerStatus get currentStatus;
   Future<void> load(List<Station> queue, int index);
@@ -34,6 +37,7 @@ class JustAudioRadioPlayer implements RadioPlayer {
       _errored = false;
       _emit(_map(s));
     }));
+    _subs.add(_player.icyMetadataStream.listen((m) => _title.add(m?.info?.title)));
     _subs.add(_player.currentIndexStream.listen((i) {
       if (!_holdIndex) _index.add(i);
     }));
@@ -78,6 +82,10 @@ class JustAudioRadioPlayer implements RadioPlayer {
   @visibleForTesting
   AudioPlayer get raw => _player;
   final _status = StreamController<PlayerStatus>.broadcast();
+  final _title = StreamController<String?>.broadcast();
+
+  @override
+  Stream<String?> get titleStream => _title.stream;
   final _subs = <StreamSubscription<Object?>>[];
   bool _errored = false;
 

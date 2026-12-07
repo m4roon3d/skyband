@@ -12,6 +12,7 @@ import 'services/ambient.dart';
 import 'services/art.dart';
 import 'services/device.dart';
 import 'services/error_log.dart';
+import 'services/song.dart';
 import 'services/media_session.dart';
 import 'services/now_playing.dart';
 import 'services/player.dart';
@@ -20,6 +21,8 @@ import 'services/store.dart';
 import 'services/surfaces.dart';
 import 'state/app_state.dart';
 import 'ui/globe.dart';
+
+const _auddToken = String.fromEnvironment('AUDD_TOKEN');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -53,6 +56,9 @@ Future<void> main() async {
     ambient: AudioplayersMixer(),
     nowPlaying: NowPlayingClient(),
     device: device,
+    sampler: StreamSampler(),
+    // A token can be built in at release time (GitHub secret AUDD_API_TOKEN) or set in Settings.
+    recognizer: _auddToken.isEmpty ? null : AuddRecognizer(_auddToken),
   );
   handler.onCommand = state.handleRemote;
   state.sessionReport = () {

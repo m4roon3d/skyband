@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../services/ambient.dart';
 import '../services/player.dart';
 import 'common.dart';
+import 'song_panel.dart';
 
 Future<void> showNowPlaying(BuildContext context) => Navigator.of(context).push(PageRouteBuilder<void>(
       pageBuilder: (_, _, _) => const NowPlayingScreen(),
@@ -116,6 +117,7 @@ class NowPlayingScreen extends StatelessWidget {
                 onTap: () => _pickAlarm(context),
               ),
             ]),
+            const SongPanel(),
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.fromLTRB(14, 12, 6, 6),

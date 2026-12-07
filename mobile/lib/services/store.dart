@@ -91,7 +91,7 @@ class Store {
 
   // ---------------------------------------------------------------- backup
   /// Keys that belong to this phone only and never go into a backup.
-  static const deviceOnly = {'skyband_alarm', 'skyband_last_backup', 'skyband_asked_notifications'};
+  static const deviceOnly = {'skyband_alarm', 'skyband_last_backup', 'skyband_asked_notifications', 'skyband_audd_token'};
 
   /// Every skyband setting and collection, typed, for an encrypted backup.
   Map<String, Object?> dump() => {
