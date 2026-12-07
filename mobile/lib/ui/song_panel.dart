@@ -26,7 +26,8 @@ class SongPanel extends StatelessWidget {
     final p = app.palette;
     final song = app.song;
     final canId = app.canIdentify;
-    if (song == null && !canId && app.songLog.isEmpty) return const SizedBox.shrink();
+    final canShazam = app.canShazam;
+    if (song == null && !canId && !canShazam && app.songLog.isEmpty) return const SizedBox.shrink();
 
     final source = switch (song?.source) {
       SongSource.identified => 'Identified',
@@ -94,26 +95,41 @@ class SongPanel extends StatelessWidget {
                 ),
             ]),
           ),
-        ] else if (!canId)
+        ] else
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text('This station doesn’t name its songs.', style: TextStyle(fontSize: 13, color: p.muted)),
+            child: Text(
+              canId || canShazam ? 'This station doesn’t name its songs. Find out what’s playing:' : 'This station doesn’t name its songs.',
+              style: TextStyle(fontSize: 13, color: p.muted),
+            ),
           ),
-        if (canId) ...[
+        if (canId || canShazam) ...[
           const SizedBox(height: 10),
-          app.identifying
-              ? Row(children: [
-                  SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: p.accent)),
-                  const SizedBox(width: 10),
-                  Text('Listening to the stream…', style: TextStyle(color: p.muted)),
-                ])
-              : OutlinedButton.icon(
+          if (app.identifying)
+            Row(children: [
+              SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: p.accent)),
+              const SizedBox(width: 10),
+              Text('Listening to the stream…', style: TextStyle(color: p.muted)),
+            ])
+          else
+            Wrap(spacing: 8, runSpacing: 8, children: [
+              if (canId)
+                OutlinedButton.icon(
                   key: const Key('song-identify'),
                   style: OutlinedButton.styleFrom(foregroundColor: p.text, side: BorderSide(color: p.lineStrong)),
                   onPressed: () => AppScope.read(context).identifySong(),
                   icon: Icon(Icons.manage_search_rounded, color: p.accent),
                   label: Text(song == null ? 'What’s this song?' : 'Identify again'),
                 ),
+              if (canShazam)
+                OutlinedButton.icon(
+                  key: const Key('song-shazam'),
+                  style: OutlinedButton.styleFrom(foregroundColor: p.text, side: BorderSide(color: p.lineStrong)),
+                  onPressed: () => AppScope.read(context).openShazam(),
+                  icon: Icon(Icons.graphic_eq_rounded, color: p.sky),
+                  label: const Text('Shazam it'),
+                ),
+            ]),
         ],
       ]),
     );

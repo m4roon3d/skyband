@@ -168,6 +168,22 @@ void main() {
       s.dispose();
     });
 
+    test('"Shazam it" opens Shazam, or its store page when it isn’t installed', () async {
+      final device = FakeDevice();
+      final s = AppState(api: FakeApi(), player: FakePlayer(), store: await memoryStore(), device: device);
+      await s.init();
+      expect(s.canShazam, isFalse, reason: 'nothing tuned');
+      await s.playFrom(s.stations, s.stations.first);
+      expect(s.canShazam, isTrue);
+      await s.openShazam();
+      expect(device.shazamCalls, 1);
+      expect(s.message, contains('keeps playing'));
+      device.shazam = 'store';
+      await s.openShazam();
+      expect(s.message, contains('Install Shazam'));
+      s.dispose();
+    });
+
     test('a token set in Settings turns recognition on and stays on this phone', () async {
       final s = AppState(api: FakeApi(), player: FakePlayer(), store: await memoryStore(), sampler: FakeSampler());
       await s.init();

@@ -934,6 +934,23 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Shazam can identify a song on the radio for free: it hears audio from other apps on Android.
+  bool get canShazam => device != null && current != null;
+
+  Future<void> openShazam() async {
+    final d = device;
+    if (d == null) return;
+    switch (await d.openShazam()) {
+      case 'opened':
+        _toast('skyband keeps playing while Shazam listens');
+      case 'store':
+        _toast('Install Shazam, then tap “Shazam it” again');
+      default:
+        _toast('Couldn’t open Shazam');
+    }
+    notifyListeners();
+  }
+
   void _startNowPlaying(Station s) {
     _npTimer?.cancel();
     final client = _nowPlaying, src = nowPlayingSource(s);

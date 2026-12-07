@@ -67,6 +67,7 @@ class MainActivity : AudioServiceActivity() {
                     "notificationsEnabled" -> result.success(notificationsEnabled())
                     "requestNotifications" -> requestNotifications(result)
                     "diagnose" -> result.success(diagnose())
+                    "openShazam" -> result.success(openShazam())
                     "openNotificationSettings" -> {
                         result.success(openNotificationSettings())
                     }
@@ -122,6 +123,34 @@ class MainActivity : AudioServiceActivity() {
             lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
         }
         nm.createNotificationChannel(ch)
+    }
+
+    /**
+     * Hands the song over to Shazam, which on Android can hear audio playing in other apps (headphones too)
+     * while skyband keeps playing. Without Shazam installed, opens its Play Store page.
+     */
+    private fun openShazam(): String {
+        val pkg = "com.shazam.android"
+        val launch = packageManager.getLaunchIntentForPackage(pkg)
+        if (launch != null) {
+            return try {
+                startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                "opened"
+            } catch (e: Exception) {
+                "failed"
+            }
+        }
+        return try {
+            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "store"
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                "store"
+            } catch (e2: Exception) {
+                "failed"
+            }
+        }
     }
 
     /** What Android reports about skyband's player notification, service and restrictions. For Settings › Lock screen › Check. */

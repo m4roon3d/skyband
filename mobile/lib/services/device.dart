@@ -73,6 +73,9 @@ abstract class DeviceBridge {
   /// What Android reports about the player notification, service and restrictions (label → value).
   Future<Map<String, String>> diagnose();
 
+  /// Opens Shazam (or its store page): 'opened', 'store' or 'failed'.
+  Future<String> openShazam();
+
   /// Opens skyband's notification settings, for when the permission was refused before.
   Future<void> openNotificationSettings();
 
@@ -152,6 +155,15 @@ class MethodChannelDeviceBridge implements DeviceBridge {
       return {for (final e in m.entries) e.key: '${e.value}'};
     } catch (e) {
       return {'Error': '$e'};
+    }
+  }
+
+  @override
+  Future<String> openShazam() async {
+    try {
+      return await _widget.invokeMethod<String>('openShazam') ?? 'failed';
+    } catch (_) {
+      return 'failed';
     }
   }
 

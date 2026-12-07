@@ -73,6 +73,8 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- "Shazam it" opens Shazam when it's installed (Android 11+ package visibility). -->
+        <package android:name="com.shazam.android"/>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

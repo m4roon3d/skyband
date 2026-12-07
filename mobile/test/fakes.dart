@@ -180,6 +180,14 @@ class FakeDevice implements DeviceBridge {
   @override
   Future<Map<String, String>> diagnose() async => {'Player notification': 'posted'};
 
+  String shazam = 'opened';
+  int shazamCalls = 0;
+  @override
+  Future<String> openShazam() async {
+    shazamCalls++;
+    return shazam;
+  }
+
   @override
   Stream<String> get commands => commandsCtl.stream;
 
