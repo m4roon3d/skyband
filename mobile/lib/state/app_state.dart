@@ -14,6 +14,7 @@ import '../services/device.dart';
 import '../services/error_log.dart';
 import '../services/recommend.dart';
 import '../services/song.dart';
+import '../services/stream_format.dart';
 import '../services/now_playing.dart';
 import '../services/player.dart';
 import '../services/radio_api.dart';
@@ -89,6 +90,7 @@ class AppState extends ChangeNotifier {
     this.ambient,
     this.device,
     this.sampler,
+    this.formatProbe,
     SongRecognizer? recognizer,
     NowPlayingClient? nowPlaying,
     Random? random,
@@ -116,6 +118,28 @@ class AppState extends ChangeNotifier {
 
   /// Records a sample of the stream for song recognition (null in tests that don't need it).
   final StreamSampler? sampler;
+
+  /// Reads a stream's real channel layout (stereo or mono) once it plays.
+  final StreamProbe? formatProbe;
+  final Map<String, StreamFormat> _formats = {};
+  final Set<String> _probing = {};
+
+  /// Stereo / mono and the like for the playing station, once known.
+  StreamFormat? get currentFormat => current == null ? null : _formats[current!.id];
+
+  Future<void> _probeFormat(Station s) async {
+    final p = formatProbe;
+    if (p == null || _formats.containsKey(s.id) || !_probing.add(s.id)) return;
+    try {
+      final f = await p.probe(s);
+      if (f != null && !_disposed) {
+        _formats[s.id] = f;
+        if (current == s) notifyListeners();
+      }
+    } finally {
+      _probing.remove(s.id);
+    }
+  }
   final SongRecognizer? _builtInRecognizer;
   final Random _random;
   final DateTime Function() _now;
@@ -731,6 +755,8 @@ class AppState extends ChangeNotifier {
 
   void _onStatus(PlayerStatus s) {
     status = s;
+    final playing = current;
+    if (s == PlayerStatus.playing && playing != null) unawaited(_probeFormat(playing));
     if (s == PlayerStatus.playing && !_notifyChecked) {
       _notifyChecked = true;
       unawaited(ensureLockScreenControls());
