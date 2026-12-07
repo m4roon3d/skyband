@@ -12,6 +12,9 @@ abstract class RadioApi {
   Future<List<Station>> search(String query);
   Future<List<Station>> airStations();
   Future<List<Station>> byTag(String tag);
+
+  /// Several directory searches at once (for "For you"); results combined, failures skipped.
+  Future<List<Station>> searchMany(List<Map<String, String>> queries);
   Future<Place?> reverseGeocode(double lat, double lng);
   Future<Place?> geocode(String query);
 }
@@ -141,6 +144,9 @@ class RadioBrowserApi implements RadioApi {
     final raw = await _fanOut([for (final n in airQueries) {'countrycode': 'IN', 'name': n, 'limit': '100'}]);
     return toStations(raw.where(isAirStation));
   }
+
+  @override
+  Future<List<Station>> searchMany(List<Map<String, String>> queries) async => toStations(await _fanOut(queries));
 
   @override
   Future<List<Station>> byTag(String tag) async => toStations(await _fanOut([

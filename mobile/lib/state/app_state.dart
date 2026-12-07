@@ -12,6 +12,7 @@ import '../models/station.dart';
 import '../services/ambient.dart';
 import '../services/device.dart';
 import '../services/error_log.dart';
+import '../services/recommend.dart';
 import '../services/song.dart';
 import '../services/now_playing.dart';
 import '../services/player.dart';
@@ -931,6 +932,63 @@ class AppState extends ChangeNotifier {
     } finally {
       identifying = false;
       if (!_disposed) notifyListeners();
+    }
+  }
+
+  // ---------------------------------------------------------------- for you
+  /// Stations like the ones you save and play, with a reason each. Empty until [loadSuggestions].
+  List<Suggestion> suggestions = [];
+  LoadStatus suggestionsStatus = LoadStatus.idle;
+  int _suggestSeq = 0;
+
+  TasteProfile get taste => TasteProfile.from(
+        favorites: favorites,
+        recent: recent,
+        secondsById: {for (final e in statsStations.entries) e.key: e.value.seconds},
+      );
+
+  /// True once there's enough listening to suggest from.
+  bool get canSuggest => !taste.isEmpty;
+
+  /// Finds stations like the ones you play. [force] fetches again even if suggestions are loaded.
+  Future<void> loadSuggestions({bool force = false}) async {
+    if (!force && (suggestionsStatus == LoadStatus.loading || suggestionsStatus == LoadStatus.ready && suggestions.isNotEmpty)) return;
+    final profile = taste;
+    if (profile.isEmpty) {
+      suggestions = [];
+      suggestionsStatus = LoadStatus.ready;
+      notifyListeners();
+      return;
+    }
+    final seq = ++_suggestSeq;
+    suggestionsStatus = LoadStatus.loading;
+    notifyListeners();
+    try {
+      final found = await api.searchMany(profile.queries());
+      if (seq != _suggestSeq || _disposed) return;
+      suggestions = rankSuggestions(
+        profile,
+        found,
+        knownIds: {for (final s in favorites) s.id, for (final s in recent) s.id},
+        failedIds: failed,
+      );
+      suggestionsStatus = LoadStatus.ready;
+    } catch (_) {
+      if (seq != _suggestSeq || _disposed) return;
+      suggestionsStatus = LoadStatus.error;
+    }
+    notifyListeners();
+  }
+
+  /// "More like this": stations similar to one station.
+  Future<List<Suggestion>> similarTo(Station s) async {
+    final profile = TasteProfile.from(favorites: [s], recent: const []);
+    if (profile.tags.isEmpty && profile.languages.isEmpty) return const [];
+    try {
+      final found = await api.searchMany(profile.queries());
+      return rankSuggestions(profile, found, knownIds: {s.id}, failedIds: failed, limit: 20);
+    } catch (_) {
+      return const [];
     }
   }
 

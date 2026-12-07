@@ -53,6 +53,15 @@ class FakeApi implements RadioApi {
   @override
   Future<List<Station>> byTag(String tag) async => local;
 
+  /// What "For you" searches return, and the searches it made.
+  List<Station> directory = [];
+  final searches = <Map<String, String>>[];
+  @override
+  Future<List<Station>> searchMany(List<Map<String, String>> queries) async {
+    searches.addAll(queries);
+    return directory;
+  }
+
   @override
   Future<Place?> reverseGeocode(double lat, double lng) async => reverse;
 
