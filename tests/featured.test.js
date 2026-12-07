@@ -58,7 +58,7 @@ describe('Featured tab', () => {
   it('is offered next to Dial / Saved / Log and highlights when active', async () => {
     const app = await loadApp({ radio: () => [] });
     const labels = [...app.document.querySelectorAll('.nav-tab')].map((b) => b.dataset.tab);
-    assert.deepEqual(labels, ['explore', 'featured', 'air', 'favorites', 'recent']);
+    assert.deepEqual(labels, ['explore', 'featured', 'air', 'foryou', 'favorites', 'recent']);
     app.click('[data-tab="featured"]');
     assert.match(app.document.querySelector('[data-tab="featured"]').className, /bg-white\/15/);
     assert.doesNotMatch(app.document.querySelector('[data-tab="explore"]').className, /bg-white\/15/);
