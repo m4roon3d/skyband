@@ -9,6 +9,7 @@ import 'globe.dart';
 import 'theme.dart';
 import 'backup.dart';
 import 'lock_screen_status.dart';
+import 'recognition_settings.dart';
 import 'widget_settings.dart';
 
 /// Settings › Appearance: theme, follow day and night, app font, default map view, day/night shading,
@@ -106,6 +107,8 @@ class AppearanceScreen extends StatelessWidget {
         switchRow('Day and night shading', 'Shows where the sun has set on the globe', app.shading, (v) => AppScope.read(context).setShading(v)),
         label('Lock screen'),
         const LockScreenStatus(),
+        label('Song recognition'),
+        const RecognitionSettings(),
         label('Home screen widget'),
         const WidgetSettings(),
         label('Your data'),

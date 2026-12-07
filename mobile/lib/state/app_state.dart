@@ -12,6 +12,7 @@ import '../models/station.dart';
 import '../services/ambient.dart';
 import '../services/device.dart';
 import '../services/error_log.dart';
+import '../services/song.dart';
 import '../services/now_playing.dart';
 import '../services/player.dart';
 import '../services/radio_api.dart';
@@ -86,13 +87,17 @@ class AppState extends ChangeNotifier {
     this.locate,
     this.ambient,
     this.device,
+    this.sampler,
+    SongRecognizer? recognizer,
     NowPlayingClient? nowPlaying,
     Random? random,
     DateTime Function()? clock,
   })  : _random = random ?? Random(),
         _now = clock ?? DateTime.now,
-        _nowPlaying = nowPlaying {
+        _nowPlaying = nowPlaying,
+        _builtInRecognizer = recognizer {
     _subs.add(player.statusStream.listen(_onStatus));
+    _subs.add(player.titleStream.listen(_onStreamTitle));
     _subs.add(player.indexStream.listen(_onIndex));
     final d = device;
     if (d != null) _subs.add(d.commands.listen((c) => unawaited(handleRemote(c))));
@@ -107,6 +112,10 @@ class AppState extends ChangeNotifier {
   /// Home-screen widget and system file picker (Android only; null in tests and elsewhere).
   final DeviceBridge? device;
   final NowPlayingClient? _nowPlaying;
+
+  /// Records a sample of the stream for song recognition (null in tests that don't need it).
+  final StreamSampler? sampler;
+  final SongRecognizer? _builtInRecognizer;
   final Random _random;
   final DateTime Function() _now;
   final _subs = <StreamSubscription<Object?>>[];
@@ -356,6 +365,7 @@ class AppState extends ChangeNotifier {
     mapView = defaultMapView;
     _loadPassport();
     _loadStats();
+    _loadSongs();
   }
 
   // ---------------------------------------------------------------- station list
@@ -621,6 +631,7 @@ class AppState extends ChangeNotifier {
     current = s;
     status = PlayerStatus.loading;
     nowPlayingText = null;
+    song = null;
     _heard = false;
     _reconnects = 0;
     _remember(s);
@@ -710,6 +721,7 @@ class AppState extends ChangeNotifier {
     if (s == current) return;
     current = s;
     nowPlayingText = null;
+    song = null;
     _heard = false;
     _reconnects = 0;
     _remember(s);
@@ -818,6 +830,127 @@ class AppState extends ChangeNotifier {
     unawaited(store.setLastStation(s));
   }
 
+  // ---------------------------------------------------------------- the song on the air
+  /// What's playing, when known: from the stream's own title, a station feed, or recognition.
+  Song? song;
+
+  /// True while a sample is being recorded and identified.
+  bool identifying = false;
+
+  /// Songs heard or identified, newest first (kept, and included in backups).
+  List<Song> get songLog => _songLog;
+  List<Song> _songLog = [];
+
+  void _setSong(Song? s) {
+    song = s;
+    nowPlayingText = s?.display;
+    if (s != null && (_songLog.isEmpty || _songLog.first != s)) {
+      _songLog = [s, ..._songLog.where((x) => x != s)].take(100).toList();
+      unawaited(store.setJson('skyband_songs', [for (final x in _songLog) {'t': x.title, 'a': x.artist, 'l': x.links, 'src': x.source.name}]));
+    }
+  }
+
+  void _loadSongs() {
+    final raw = store.getJson('skyband_songs');
+    _songLog = [
+      if (raw is List)
+        for (final m in raw.whereType<Map>())
+          if (m['t'] is String)
+            Song(
+              title: m['t'] as String,
+              artist: '${m['a'] ?? ''}',
+              links: {if (m['l'] is Map) for (final e in (m['l'] as Map).entries) '${e.key}': '${e.value}'},
+              source: SongSource.values.firstWhere((v) => v.name == m['src'], orElse: () => SongSource.stream),
+            ),
+    ];
+  }
+
+  void clearSongLog() {
+    _songLog = [];
+    unawaited(store.setJson('skyband_songs', <Object>[]));
+    notifyListeners();
+  }
+
+  void _onStreamTitle(String? raw) {
+    final c = current;
+    if (c == null || _disposed) return;
+    // A station's official feed is more reliable; the stream title fills in everywhere else.
+    if (nowPlayingSource(c) != null && song?.source == SongSource.feed) return;
+    final t = cleanStreamTitle(raw, c);
+    if (t == null) {
+      if (song?.source == SongSource.stream) {
+        song = null;
+        nowPlayingText = null;
+        notifyListeners();
+      }
+      return;
+    }
+    final s = Song.parse(t);
+    if (s == song && song?.source == SongSource.identified) return;
+    if (s.display == song?.display) return;
+    _setSong(s);
+    notifyListeners();
+  }
+
+  /// The API token for song recognition: set in Settings, or built in at release time.
+  String get recognitionToken => store.getString('skyband_audd_token') ?? '';
+
+  void setRecognitionToken(String t) {
+    unawaited(store.setString('skyband_audd_token', t.trim()));
+    notifyListeners();
+  }
+
+  SongRecognizer? get recognizer {
+    final t = recognitionToken;
+    if (t.isNotEmpty) return AuddRecognizer(t);
+    return _builtInRecognizer;
+  }
+
+  bool get canIdentify => sampler != null && recognizer != null && current != null;
+
+  /// "What's this song?": records ~10 s of the station's own stream and asks the recognition service.
+  Future<void> identifySong() async {
+    final c = current, smp = sampler, rec = recognizer;
+    if (c == null || smp == null || rec == null || identifying) return;
+    identifying = true;
+    notifyListeners();
+    try {
+      final audio = await smp.sample(c);
+      final found = await rec.identify(audio);
+      if (_disposed || current != c) return;
+      if (found == null) {
+        _toast('Couldn’t identify this one. Try again in a bit.');
+      } else {
+        _setSong(found);
+        _toast('Found it: ${found.display}');
+      }
+    } on RecognizeException catch (e) {
+      _toast(e.message);
+    } catch (_) {
+      _toast('Song recognition failed');
+    } finally {
+      identifying = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// Shazam can identify a song on the radio for free: it hears audio from other apps on Android.
+  bool get canShazam => device != null && current != null;
+
+  Future<void> openShazam() async {
+    final d = device;
+    if (d == null) return;
+    switch (await d.openShazam()) {
+      case 'opened':
+        _toast('skyband keeps playing while Shazam listens');
+      case 'store':
+        _toast('Install Shazam, then tap “Shazam it” again');
+      default:
+        _toast('Couldn’t open Shazam');
+    }
+    notifyListeners();
+  }
+
   void _startNowPlaying(Station s) {
     _npTimer?.cancel();
     final client = _nowPlaying, src = nowPlayingSource(s);
@@ -825,9 +958,10 @@ class AppState extends ChangeNotifier {
     Future<void> poll() async {
       final text = await client.fetch(src);
       if (_disposed || current != s) return;
-      final t = text.isEmpty ? null : text;
-      if (t != nowPlayingText) {
-        nowPlayingText = t;
+      if (text.isEmpty) return; // the stream's own title (if any) stays
+      final fed = Song.parse(text, source: SongSource.feed);
+      if (fed.display != song?.display) {
+        _setSong(fed);
         notifyListeners();
       }
     }

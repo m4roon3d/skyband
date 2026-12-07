@@ -65,6 +65,7 @@ class FakePlayer implements RadioPlayer {
   // Asynchronous like just_audio's streams: events arrive on a later microtask, never re-entrantly.
   final status = StreamController<PlayerStatus>.broadcast();
   final index = StreamController<int?>.broadcast();
+  final title = StreamController<String?>.broadcast();
   List<Station> queue = [];
   int i = 0;
 
@@ -79,6 +80,8 @@ class FakePlayer implements RadioPlayer {
   Stream<PlayerStatus> get statusStream => status.stream;
   @override
   Stream<int?> get indexStream => index.stream;
+  @override
+  Stream<String?> get titleStream => title.stream;
 
   @override
   Future<void> load(List<Station> q, int idx) async {
@@ -176,6 +179,14 @@ class FakeDevice implements DeviceBridge {
 
   @override
   Future<Map<String, String>> diagnose() async => {'Player notification': 'posted'};
+
+  String shazam = 'opened';
+  int shazamCalls = 0;
+  @override
+  Future<String> openShazam() async {
+    shazamCalls++;
+    return shazam;
+  }
 
   @override
   Stream<String> get commands => commandsCtl.stream;

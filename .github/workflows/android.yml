@@ -59,7 +59,9 @@ jobs:
             echo "SIGNING=debug" >> "$GITHUB_ENV"
           fi
       - name: Build APK
-        run: flutter build apk --release --build-number=${{ github.run_number }}
+        env:
+          AUDD_TOKEN: ${{ secrets.AUDD_API_TOKEN }}
+        run: flutter build apk --release --build-number=${{ github.run_number }} --dart-define=AUDD_TOKEN="$AUDD_TOKEN"
       - name: Check run-time icons survived resource shrinking
         working-directory: mobile
         run: |
