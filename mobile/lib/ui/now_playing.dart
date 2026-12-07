@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../services/ambient.dart';
 import '../services/player.dart';
 import 'common.dart';
+import 'for_you.dart';
 import 'song_panel.dart';
 
 Future<void> showNowPlaying(BuildContext context) => Navigator.of(context).push(PageRouteBuilder<void>(
@@ -160,6 +161,12 @@ class NowPlayingScreen extends StatelessWidget {
               title: Text('Auto-skip dead streams', style: TextStyle(fontSize: 14, color: p.text)),
               subtitle: Text('Moves on after 12 seconds of silence', style: TextStyle(fontSize: 12, color: p.muted)),
               onChanged: (v) => AppScope.read(context).setAutoSkip(v),
+            ),
+            TextButton.icon(
+              key: const Key('more-like-this'),
+              onPressed: () => showMoreLikeThis(context, s),
+              icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+              label: const Text('More like this'),
             ),
             if (s.homepage.startsWith('http'))
               TextButton.icon(

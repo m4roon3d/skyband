@@ -2,10 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/catalogue.dart';
 import 'common.dart';
+import 'for_you.dart';
 import 'lists.dart';
 import 'search.dart';
 
-/// Discover: search, Featured, All India Radio, moods and quick hops.
+/// Discover: search, For you, Featured, All India Radio, moods and quick hops.
 class DiscoverScreen extends StatelessWidget {
   const DiscoverScreen({super.key});
 
@@ -45,6 +46,7 @@ class DiscoverScreen extends StatelessWidget {
               ),
             ),
           ),
+          const ForYouRow(),
           SectionTitle('Featured',
               trailing: TextButton(onPressed: () => openFeatured(context), child: Text('See all ${feats.length}'))),
           SizedBox(
