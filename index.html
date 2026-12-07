@@ -335,6 +335,9 @@
           </div>
           <div id="passport-stamps" class="flex flex-wrap gap-1 max-h-24 overflow-y-auto thin-scroll"></div>
         </div>
+        <div class="border-t border-white/10 pt-2.5">
+          <button id="btn-open-backup" type="button" class="press w-full px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] font-semibold text-slate-200 inline-flex items-center justify-center gap-1.5"><i data-lucide="lock" class="w-3.5 h-3.5"></i>Encrypted backup</button>
+        </div>
       </div>
     </div>
 
@@ -379,6 +382,7 @@
               <button data-tab="explore" type="button" class="nav-tab px-2 py-0.5 rounded-md font-semibold">Dial</button>
               <button data-tab="featured" type="button" class="nav-tab px-2 py-0.5 rounded-md font-semibold">Featured</button>
               <button data-tab="air" type="button" title="All India Radio (Akashvani): official public-service streams" class="nav-tab px-2 py-0.5 rounded-md font-semibold">AIR</button>
+              <button data-tab="foryou" type="button" title="Stations like the ones you save and play" class="nav-tab px-2 py-0.5 rounded-md font-semibold">For you</button>
               <button data-tab="favorites" type="button" class="nav-tab px-2 py-0.5 rounded-md font-semibold">Saved (<span id="fav-count">0</span>)</button>
               <button data-tab="recent" type="button" class="nav-tab px-2 py-0.5 rounded-md font-semibold">Log (<span id="recent-count">0</span>)</button>
             </div>
@@ -477,7 +481,9 @@
         </button>
       </div>
 
-      <div id="player-more-popover" class="hidden absolute bottom-full right-0 mb-2.5 w-64 frosted-pop rounded-2xl p-3.5 z-50 space-y-3 text-xs">
+      <div id="player-more-popover" class="hidden absolute bottom-full right-0 mb-2.5 w-72 frosted-pop rounded-2xl p-3.5 z-50 space-y-3 text-xs max-h-[70vh] overflow-y-auto thin-scroll">
+        <div id="song-panel" class="space-y-0.5"></div>
+        <button id="btn-more-like" type="button" class="press w-full px-2 py-1.5 rounded-lg bg-[#2ee59d]/15 hover:bg-[#2ee59d]/25 text-[#2ee59d] text-[11px] font-bold inline-flex items-center justify-center gap-1.5"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i>More like this station</button>
         <div class="flex items-center gap-2.5">
           <button id="btn-mute" type="button" class="text-slate-300 hover:text-white"><i data-lucide="volume-2" class="w-4 h-4"></i></button>
           <input id="volume-slider" type="range" min="0" max="1" step="0.02" value="0.85" aria-label="Volume" class="flex-1 accent-[#ff7a18] cursor-pointer" />
@@ -519,6 +525,27 @@
   </div>
 
   <!-- Minimal Toast -->
+  <div id="backup-dialog" class="hidden fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="backup-title">
+    <div class="w-full max-w-sm frosted-pop rounded-2xl p-4 space-y-3 text-xs">
+      <div class="flex items-center justify-between">
+        <h2 id="backup-title" class="text-sm font-bold text-white">Encrypted backup</h2>
+        <button id="btn-close-backup" type="button" aria-label="Close" class="press p-1 rounded-lg hover:bg-white/10 text-slate-300"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <p class="text-[11px] text-slate-400 leading-relaxed">Saved stations, passport, log, listening stats and songs, locked with your passphrase (AES-256) in this browser. The file works in the skyband Android app too. A forgotten passphrase can’t be recovered.</p>
+      <input id="backup-pass" type="password" autocomplete="new-password" placeholder="Passphrase" class="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-slate-100 outline-none" />
+      <input id="backup-pass2" type="password" autocomplete="new-password" placeholder="Type it again (for a new backup)" class="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-slate-100 outline-none" />
+      <div class="grid grid-cols-2 gap-2">
+        <button id="btn-backup-download" type="button" class="press px-2 py-1.5 rounded-lg bg-[#ff7a18] text-slate-950 font-bold">Download backup</button>
+        <label class="press px-2 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-100 font-semibold text-center cursor-pointer">Restore from file<input id="backup-file" type="file" accept=".skyband,application/json,application/octet-stream" class="hidden" /></label>
+      </div>
+      <div id="backup-restore-confirm" class="hidden rounded-xl bg-white/5 p-2.5 space-y-2">
+        <p id="backup-restore-text" class="text-[11px] text-slate-200"></p>
+        <button id="btn-backup-restore" type="button" class="press w-full px-2 py-1.5 rounded-lg bg-[#2ee59d] text-slate-950 font-bold">Restore</button>
+      </div>
+      <p id="backup-msg" class="text-[11px] min-h-[1rem] text-slate-400"></p>
+    </div>
+  </div>
+
   <div id="toast" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full frosted-pop text-xs font-medium text-slate-100 flex items-center gap-2 max-w-md">
     <span id="toast-message"></span>
     <button id="toast-action" type="button" class="hidden press px-2.5 py-0.5 rounded-full bg-[#ff7a18] text-slate-950 font-bold ml-1"></button>
@@ -755,6 +782,9 @@
         tasteCounts: loadStored('atlasfm_taste', {}),
         passportCountries: loadStored('atlasfm_passport', []),
         recent: [],
+        suggestions: [],
+        suggestStatus: 'idle', // 'idle' | 'loading' | 'ready' | 'error'
+        similarSeed: null, // a station for "More like this"; null means For you
         sessionStreamHealth: {},
         currentStation: null,
         popupStation: null,
@@ -1779,7 +1809,7 @@
       }
 
       function getVisibleStations() {
-        let base = state.activeTab === 'favorites' ? state.favorites : state.activeTab === 'recent' ? state.recent : state.activeTab === 'featured' ? FEATURED_STATIONS.map(normalizeStation) : state.activeTab === 'air' ? state.airStations.map(normalizeStation) : state.stations;
+        let base = state.activeTab === 'foryou' ? state.suggestions : state.activeTab === 'favorites' ? state.favorites : state.activeTab === 'recent' ? state.recent : state.activeTab === 'featured' ? FEATURED_STATIONS.map(normalizeStation) : state.activeTab === 'air' ? state.airStations.map(normalizeStation) : state.stations;
         const localTime = getLocalTimeInfo(state.location);
         base = base.map((st) => {
           const u = { ...st, distanceKm: st.hasExactGeo ? haversineKm(state.location.lat, state.location.lng, st.geo_lat, st.geo_long) : st.isLocalMatch ? 12 : null };
@@ -1797,6 +1827,7 @@
           base = base.filter((s) => (s.tags || '').toLowerCase().includes(g) || (s.language || '').toLowerCase().includes(g) || (s.name || '').toLowerCase().includes(g));
         }
         const sorted = [...base];
+        if (state.activeTab === 'foryou') return sorted; // already ranked by how well they match
         if (state.sortBy === 'likelihood') sorted.sort((a, b) => b.signal.pct - a.signal.pct);
         else if (state.sortBy === 'popular') sorted.sort((a, b) => (b.clickcount + b.votes) - (a.clickcount + a.votes));
         else if (state.sortBy === 'bitrate') sorted.sort((a, b) => b.bitrate - a.bitrate || b.signal.pct - a.signal.pct);
@@ -1862,6 +1893,11 @@
           dom.stationList.innerHTML = `<div class="p-8 text-center text-slate-400 text-xs flex flex-col items-center gap-2.5"><div class="w-5 h-5 border-2 border-[#ff7a18] border-t-transparent rounded-full animate-spin"></div><span>Tuning All India Radio...</span></div>`;
           return;
         }
+        if (state.activeTab === 'foryou' && (state.suggestStatus === 'loading' || state.suggestStatus === 'idle') && !state.suggestions.length) {
+          dom.stationList.innerHTML = `<div class="p-8 text-center text-slate-400 text-xs flex flex-col items-center gap-2.5"><div class="w-5 h-5 border-2 border-[#2ee59d] border-t-transparent rounded-full animate-spin"></div><span>Finding stations like ${state.similarSeed ? escapeHtml(state.similarSeed.name) : 'yours'}...</span></div>`;
+          updateControlsUI();
+          return;
+        }
         if (state.isFetching && state.activeTab === 'explore') {
           dom.stationList.innerHTML = `<div class="p-8 text-center text-slate-400 text-xs flex flex-col items-center gap-2.5"><div class="w-5 h-5 border-2 border-[#ff7a18] border-t-transparent rounded-full animate-spin"></div><span>Scanning ${escapeHtml(state.location.city)}...</span></div>`;
           return;
@@ -1871,6 +1907,13 @@
         dom.collapsedCountLabel.textContent = `${list.length} stations · ${state.location.city}`;
 
         if (list.length === 0) {
+          if (state.activeTab === 'foryou') {
+            const msg = state.suggestStatus === 'error' ? 'Couldn’t reach the station directory.' : state.similarSeed ? `No close matches for ${state.similarSeed.name}.` : !currentTaste().seeds.size ? 'Play or save a few stations and skyband will find more like them.' : 'Nothing new yet. Try again after a few more stations.';
+            dom.stationList.innerHTML = `<div class="p-8 text-center text-slate-400 text-xs space-y-2.5"><p id="foryou-empty">${escapeHtml(msg)}</p>${state.suggestStatus === 'error' ? '<button id="btn-retry-foryou" type="button" class="press px-3 py-1 rounded-full bg-[#ff7a18] text-slate-950 font-bold">Try again</button>' : ''}</div>`;
+            const rf = document.getElementById('btn-retry-foryou');
+            if (rf) rf.addEventListener('click', () => loadSuggestions(true));
+            return;
+          }
           dom.stationList.innerHTML = `<div class="p-8 text-center text-slate-400 text-xs space-y-2.5"><p>${state.activeTab === 'favorites' ? 'No saved stations yet.' : state.activeTab === 'recent' ? 'No listening history yet.' : state.activeTab === 'air' ? (state.airStatus === 'error' ? 'Couldn’t reach All India Radio right now.' : 'No AIR stations matched.') : 'No signals matched.'}</p>${state.activeTab === 'air' && state.airStatus === 'error' ? '<button id="btn-retry-air" type="button" class="press px-3 py-1 rounded-full bg-[#ff7a18] text-slate-950 font-bold">Try again</button>' : ''}${state.activeTab === 'explore' ? '<button id="btn-reset-empty" type="button" class="press px-3 py-1 rounded-full bg-[#ff7a18] text-slate-950 font-bold">Reset Filters</button>' : ''}</div>`;
           const rb = document.getElementById('btn-reset-empty');
           const ra = document.getElementById('btn-retry-air');
@@ -1880,10 +1923,15 @@
         }
 
         const favIds = new Set(state.favorites.map((f) => f.stationuuid));
-        dom.stationList.innerHTML = list.map((st) => {
+        const forYouHead = state.activeTab !== 'foryou' ? '' : state.similarSeed
+          ? `<div class="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"><span class="text-slate-300 truncate">More like <b class="text-white">${escapeHtml(state.similarSeed.name)}</b></span><button id="btn-foryou-all" type="button" class="press text-[#2ee59d] font-semibold shrink-0">For you</button></div>`
+          : `<div class="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"><span class="text-slate-400 truncate" id="foryou-sound">Your sound: ${escapeHtml(topKeys(currentTaste().tags, 4).join(', ') || '…')}</span><button id="btn-foryou-refresh" type="button" class="press text-[#2ee59d] font-semibold shrink-0">Refresh</button></div>`;
+        dom.stationList.innerHTML = forYouHead + list.map((st) => {
           const isCurrent = state.currentStation && state.currentStation.stationuuid === st.stationuuid;
           const isFav = favIds.has(st.stationuuid);
-          const sub = [st.freqLabel !== 'WEB' ? st.freqLabel : null, st.state || st.country, st.hasExactGeo && st.distanceKm != null ? `${st.distanceKm.toLocaleString()} km` : null].filter(Boolean).join(' · ');
+          const sub = state.activeTab === 'foryou' && st.reason
+            ? [st.reason, st.state || st.country].filter(Boolean).join(' · ')
+            : [st.freqLabel !== 'WEB' ? st.freqLabel : null, st.state || st.country, st.hasExactGeo && st.distanceKm != null ? `${st.distanceKm.toLocaleString()} km` : null].filter(Boolean).join(' · ');
           return `
             <article data-uuid="${escapeHtml(st.stationuuid)}" class="station-card group rounded-2xl px-2.5 py-2 transition cursor-pointer flex items-center gap-2.5 ${isCurrent ? 'bg-[#ff7a18]/15' : 'hover:bg-white/[0.05]'}">
               <button type="button" data-action="play" data-uuid="${escapeHtml(st.stationuuid)}" class="press w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${isCurrent ? 'bg-[#ff7a18] text-slate-950' : 'bg-white/[0.07] text-slate-200 group-hover:bg-[#ff7a18] group-hover:text-slate-950'}">
@@ -1902,6 +1950,9 @@
             </article>
           `;
         }).join('');
+        const fa = document.getElementById('btn-foryou-all'), fr = document.getElementById('btn-foryou-refresh');
+        if (fa) fa.addEventListener('click', () => openForYou(null));
+        if (fr) fr.addEventListener('click', () => loadSuggestions(true));
         if (window.lucide) window.lucide.createIcons();
       }
 
@@ -1924,7 +1975,7 @@
         else dom.playerLed.className = 'w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0';
         dom.btnPlayPause.innerHTML = `<i data-lucide="${state.isPlaying ? 'pause' : 'play'}" class="w-4 h-4 fill-current"></i>`;
         if (window.lucide) window.lucide.createIcons();
-        updateMediaSession(); syncNowPlayingPoll();
+        updateMediaSession(); syncNowPlayingPoll(); renderSongPanel();
       }
 
       // ---- Now playing (track names) -------------------------------------------------
@@ -1969,7 +2020,7 @@
           const text = String(await fetchNowPlayingText(src) || '').trim().slice(0, 140);
           if (seq !== nowPlayingSeq || !state.currentStation || state.currentStation.stationuuid !== uuid) return;
           if (!text) { if (state.nowPlaying) { state.nowPlaying = null; updatePlayerUI(); } return; }
-          if (!state.nowPlaying || state.nowPlaying.uuid !== uuid || state.nowPlaying.text !== text) { state.nowPlaying = { uuid, text }; updatePlayerUI(); }
+          if (!state.nowPlaying || state.nowPlaying.uuid !== uuid || state.nowPlaying.text !== text) { state.nowPlaying = { uuid, text }; logSong(text); updatePlayerUI(); }
         } catch (_e) { /* offline / blocked: keep the normal subtitle */ }
       }
 
@@ -2157,6 +2208,324 @@
         } catch (_e) {}
       }
 
+      // ---- For you: stations like the ones you save and play ------------------------
+      // Same method as the Android app: a taste profile (saved stations count most, then listening time,
+      // then this session's log and the genres you lean to), directory searches for it, then a ranking.
+      const GENERIC_TAGS = new Set(['radio', 'fm', 'am', 'music', 'online', 'internet', 'stream', 'streaming', 'live', 'webradio', 'web radio',
+        'station', 'local', 'community', 'public', 'free', 'variety', 'various', 'misc', 'other', 'mp3', 'aac', 'hd',
+        'internet radio', 'online radio', 'radio station', 'non-commercial', 'commercial']);
+      const TAG_ALIASES = { 'hiphop': 'hip hop', 'hip-hop': 'hip hop', 'rnb': 'r&b', 'rhythm and blues': 'r&b', 'lofi': 'lo-fi', 'lo fi': 'lo-fi',
+        'electronica': 'electronic', 'edm': 'electronic', 'carnatic music': 'carnatic', 'bollywood music': 'bollywood', 'hindi songs': 'hindi',
+        'filmi': 'bollywood', 'film music': 'bollywood', 'chill out': 'chillout', 'chill-out': 'chillout', 'chill': 'chillout' };
+      function tagsOf(st) {
+        const out = [];
+        String((st && st.tags) || '').toLowerCase().split(/[,;/]/).forEach((raw) => {
+          const t = raw.trim();
+          if (t.length < 2 || t.length > 30 || GENERIC_TAGS.has(t)) return;
+          const n = TAG_ALIASES[t] || t;
+          if (!out.includes(n)) out.push(n);
+        });
+        return out;
+      }
+      const langOf = (st) => String((st && st.language) || '').toLowerCase().split(',')[0].trim();
+      const normName = (x) => String(x || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+      const topKeys = (m, n) => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n).map((e) => e[0]);
+
+      function buildTaste({ favorites = [], recent = [], secondsById = {}, genreCounts = {} } = {}) {
+        const seeds = new Map(); // uuid -> { st, w }
+        const add = (st, w) => { if (!st || !st.stationuuid) return; const e = seeds.get(st.stationuuid) || { st, w: 0 }; e.w += w; seeds.set(st.stationuuid, e); };
+        favorites.forEach((st) => add(st, 5));
+        recent.slice(0, 40).forEach((st, i) => add(st, 1.5 * Math.pow(0.93, i)));
+        seeds.forEach((e, id) => { const s = Number(secondsById[id]) || 0; if (s > 0) e.w += Math.min(s / 900, 8); });
+        const tags = {}, languages = {}, countries = {};
+        seeds.forEach(({ st, w }) => {
+          const t = tagsOf(st);
+          t.forEach((tag) => { tags[tag] = (tags[tag] || 0) + w / Math.sqrt(t.length); });
+          const l = langOf(st); if (l) languages[l] = (languages[l] || 0) + w;
+          const cc = String(st.countrycode || '').toUpperCase(); if (cc) countries[cc] = (countries[cc] || 0) + w;
+        });
+        // Genres you've leaned to on the web app add a little.
+        Object.entries(genreCounts || {}).forEach(([g, c]) => { const k = TAG_ALIASES[g] || g; if (Number(c) > 0 && seeds.size) tags[k] = (tags[k] || 0) + Math.min(Number(c), 6) * 0.3; });
+        return { tags, languages, countries, seeds };
+      }
+
+      function tasteQueries(p) {
+        const t = topKeys(p.tags, 4), l = topKeys(p.languages, 2);
+        return [
+          ...t.map((tag) => ({ tag, limit: '60' })),
+          ...(t.length && l.length ? [{ tag: t[0], language: l[0], limit: '60' }] : []),
+          ...l.map((language) => ({ language, limit: '50' }))
+        ];
+      }
+
+      function suggestionReason(p, tag, lang, langPart, tagPart) {
+        if (tag && tagPart > 0) {
+          let seed = null, w = 0;
+          p.seeds.forEach((e) => { if (e.w > w && tagsOf(e.st).includes(tag)) { seed = e.st; w = e.w; } });
+          const label = tag.length <= 3 ? tag.toUpperCase() : tag[0].toUpperCase() + tag.slice(1);
+          return seed ? `${label}, like ${seed.name}` : `Because you like ${label}`;
+        }
+        if (langPart > 0 && lang) return `More in ${lang[0].toUpperCase()}${lang.slice(1)}`;
+        return 'Similar to what you play';
+      }
+
+      function rankSuggestions(p, candidates, { knownIds = new Set(), failedIds = new Set(), limit = 24, perCountry = 4 } = {}) {
+        if (!p.seeds.size) return [];
+        const sum = (m) => Object.values(m).reduce((a, b) => a + b, 0);
+        const tagTotal = sum(p.tags), langTotal = sum(p.languages), countryTotal = sum(p.countries);
+        const knownNames = new Set(), knownUrls = new Set();
+        p.seeds.forEach(({ st }) => { knownNames.add(normName(st.name)); knownUrls.add(st.url_resolved); });
+        const seen = new Set(), scored = [];
+        for (const c of candidates) {
+          if (!c || !c.stationuuid || knownIds.has(c.stationuuid) || failedIds.has(c.stationuuid) || knownUrls.has(c.url_resolved)) continue;
+          const n = normName(c.name);
+          if (!n || knownNames.has(n) || seen.has(n)) continue;
+          seen.add(n);
+          if (Number(c.lastcheckok) === 0) continue;
+          const tags = tagsOf(c);
+          let tagScore = 0, bestTag = null, bestW = 0;
+          tags.forEach((t) => { const w = p.tags[t] || 0; tagScore += w; if (w > bestW) { bestW = w; bestTag = t; } });
+          const tagPart = tagTotal ? Math.min(tagScore / tagTotal, 1) / Math.min(Math.max(Math.sqrt(Math.max(1, tags.length) / 3), 1), 3) : 0;
+          const l = langOf(c);
+          const langPart = langTotal && l ? (p.languages[l] || 0) / langTotal : 0;
+          const countryPart = countryTotal ? (p.countries[String(c.countrycode || '').toUpperCase()] || 0) / countryTotal : 0;
+          if (tagPart === 0 && langPart === 0) continue;
+          const clicks = Number(c.clickcount) || 0, votes = Number(c.votes) || 0;
+          const pop = Math.log(clicks + 1) / Math.log(5000) * 0.08 + Math.min(votes, 2000) / 2000 * 0.04;
+          scored.push({ st: c, score: tagPart * 1.6 + langPart * 0.35 + countryPart * 0.15 + pop, reason: suggestionReason(p, bestTag, l, langPart, tagPart) });
+        }
+        scored.sort((a, b) => b.score - a.score);
+        const out = [], perC = {};
+        for (const s of scored) {
+          const cc = String(s.st.countrycode || '').toUpperCase();
+          if ((perC[cc] || 0) >= perCountry) continue;
+          perC[cc] = (perC[cc] || 0) + 1;
+          out.push(s);
+          if (out.length >= limit) break;
+        }
+        return out;
+      }
+
+      let suggestSeq = 0;
+      function currentTaste() {
+        if (state.similarSeed) return buildTaste({ favorites: [state.similarSeed] });
+        const secondsById = {};
+        Object.entries(loadStats().stations).forEach(([id, v]) => { secondsById[id] = Number(v && v.sec) || 0; });
+        return buildTaste({ favorites: state.favorites, recent: state.recent, secondsById, genreCounts: state.tasteCounts });
+      }
+      async function loadSuggestions(force) {
+        if (!force && (state.suggestStatus === 'loading' || (state.suggestStatus === 'ready' && state.suggestions.length))) return;
+        const p = currentTaste();
+        const seq = ++suggestSeq;
+        if (!p.seeds.size) { state.suggestions = []; state.suggestStatus = 'ready'; if (state.activeTab === 'foryou') renderStationList(); return; }
+        state.suggestStatus = 'loading';
+        if (state.activeTab === 'foryou') renderStationList();
+        const results = await Promise.allSettled(tasteQueries(p).map((q) => fetchRadioBrowser(q)));
+        if (seq !== suggestSeq) return;
+        const ok = results.filter((r) => r.status === 'fulfilled');
+        if (!ok.length) { state.suggestStatus = 'error'; if (state.activeTab === 'foryou') renderStationList(); return; }
+        const raw = ok.flatMap((r) => r.value).filter((r) => r && (r.url_resolved || r.url));
+        const known = new Set([...state.favorites.map((s) => s.stationuuid), ...state.recent.map((s) => s.stationuuid), ...(state.similarSeed ? [state.similarSeed.stationuuid] : [])]);
+        const failed = new Set(Object.keys(state.sessionStreamHealth).filter((k) => state.sessionStreamHealth[k] === 'failed'));
+        state.suggestions = rankSuggestions(p, raw.map(normalizeStation), { knownIds: known, failedIds: failed, limit: state.similarSeed ? 20 : 24 })
+          .map((s) => ({ ...s.st, reason: s.reason }));
+        state.suggestStatus = 'ready';
+        if (state.activeTab === 'foryou') renderStationList();
+      }
+      function openForYou(seed) {
+        state.similarSeed = seed || null;
+        state.activeTab = 'foryou';
+        if (!state.sheetOpen) { state.sheetOpen = true; dom.btnExpandSheet.classList.add('hidden'); dom.stationSheet.classList.remove('hidden'); }
+        renderStationList();
+        loadSuggestions(true);
+      }
+
+      // ---- Songs: where to listen, and the songs you've heard ------------------------
+      const SONGS_KEY = 'skyband_songs';
+      function parseSong(text) {
+        const t = String(text || '').trim();
+        for (const sep of [' - ', ' – ', ' — ', ' | ']) {
+          const i = t.indexOf(sep);
+          if (i > 0 && i < t.length - sep.length) return { a: t.slice(0, i).trim(), t: t.slice(i + sep.length).trim() };
+        }
+        const by = t.match(/^(.+?)\s+by\s+(.+)$/i);
+        return by ? { t: by[1].trim(), a: by[2].trim() } : { t, a: '' };
+      }
+      const songDisplay = (s) => (s.a ? `${s.a} — ${s.t}` : s.t);
+      function songLinks(s) {
+        const q = encodeURIComponent(s.a ? `${s.a} ${s.t}` : s.t);
+        const l = (s && s.l) || {};
+        return [
+          { id: 'spotify', label: 'Spotify', url: l.spotify || `https://open.spotify.com/search/${q}` },
+          { id: 'ytmusic', label: 'YouTube Music', url: l.ytmusic || `https://music.youtube.com/search?q=${q}` },
+          { id: 'apple', label: 'Apple Music', url: l.apple || `https://music.apple.com/search?term=${q}` },
+          { id: 'jiosaavn', label: 'JioSaavn', url: `https://www.jiosaavn.com/search/${q}` },
+          { id: 'youtube', label: 'YouTube', url: `https://www.youtube.com/results?search_query=${q}` },
+          ...(l.songlink ? [{ id: 'songlink', label: 'All services', url: l.songlink }] : [])
+        ];
+      }
+      function loadSongs() {
+        const r = loadStored(SONGS_KEY, []);
+        return Array.isArray(r) ? r.filter((s) => s && typeof s.t === 'string' && s.t) : [];
+      }
+      function logSong(text) {
+        const s = { ...parseSong(text), l: {}, src: 'feed' };
+        if (!s.t) return;
+        const key = songDisplay(s).toLowerCase();
+        const songs = loadSongs();
+        if (songs.length && songDisplay(songs[0]).toLowerCase() === key) return;
+        saveStored(SONGS_KEY, [s, ...songs.filter((x) => songDisplay(x).toLowerCase() !== key)].slice(0, 100));
+      }
+      function renderSongPanel() {
+        const box = document.getElementById('song-panel'); if (!box) return;
+        const st = state.currentStation;
+        const np = st && state.nowPlaying && state.nowPlaying.uuid === st.stationuuid && state.nowPlaying.text ? parseSong(state.nowPlaying.text) : null;
+        const songs = loadSongs();
+        const chips = (s) => songLinks(s).map((x) => `<a href="${escapeHtml(x.url)}" target="_blank" rel="noopener" data-song-link="${x.id}" class="press px-2 py-0.5 rounded-lg bg-white/5 hover:bg-white/10 text-[10.5px] text-slate-200">${escapeHtml(x.label)}</a>`).join('');
+        box.innerHTML = (np
+          ? `<div class="text-[10px] uppercase tracking-wider text-slate-500">Now playing</div><div class="text-[12px] font-semibold text-white truncate" id="song-now">${escapeHtml(songDisplay(np))}</div><div class="flex flex-wrap gap-1 mt-1">${chips(np)}</div>`
+          : `<div class="text-[10.5px] text-slate-500">Song names show for stations that publish them (SomaFM, KEXP).</div>`)
+          + (songs.length
+            ? `<details class="mt-2"><summary class="cursor-pointer text-[11px] text-slate-300">Recent songs (${songs.length})</summary><div class="mt-1 space-y-1.5 max-h-40 overflow-y-auto thin-scroll" id="song-history">${songs.slice(0, 20).map((s) => `<div><div class="text-[11px] text-slate-200 truncate">${escapeHtml(songDisplay(s))}</div><div class="flex flex-wrap gap-1 mt-0.5">${chips(s)}</div></div>`).join('')}</div></details>`
+            : '');
+      }
+
+      // ---- Encrypted backup ----------------------------------------------------------
+      // The same file format as the Android app (AES-256-GCM, key from PBKDF2-HMAC-SHA256), so a backup
+      // made on the phone restores here and the other way round. Everything happens in this browser.
+      const BACKUP_ITER = 310000, BACKUP_AAD = 'skyband-backup-v1', BACKUP_MIN_PASS = 8;
+      const RB_KEYS = ['stationuuid', 'name', 'url_resolved', 'country', 'countrycode', 'state', 'tags', 'language', 'codec', 'bitrate', 'homepage', 'favicon', 'geo_lat', 'geo_long', 'clickcount', 'votes', 'clicktrend', 'lastcheckok', 'hls'];
+      const rbShape = (st) => Object.fromEntries(RB_KEYS.filter((k) => st[k] !== undefined && st[k] !== null).map((k) => [k, st[k]]));
+      const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+      const unb64 = (s) => Uint8Array.from(atob(String(s)), (c) => c.charCodeAt(0));
+      async function backupKey(pass, salt, iter) {
+        const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pass), 'PBKDF2', false, ['deriveKey']);
+        return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      }
+      async function encryptBackup(payload, pass, iter) {
+        if (String(pass || '').length < BACKUP_MIN_PASS) throw new Error('Use a passphrase of at least 8 characters');
+        const it = iter || BACKUP_ITER;
+        const salt = crypto.getRandomValues(new Uint8Array(16)), nonce = crypto.getRandomValues(new Uint8Array(12));
+        const key = await backupKey(pass, salt, it);
+        const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce, additionalData: new TextEncoder().encode(BACKUP_AAD) }, key, new TextEncoder().encode(JSON.stringify(payload))));
+        return JSON.stringify({ skyband: 'encrypted-backup', v: 1, kdf: 'PBKDF2-HMAC-SHA256', iter: it, salt: b64(salt), cipher: 'AES-256-GCM', nonce: b64(nonce), ct: b64(ct) });
+      }
+      async function decryptBackup(text, pass) {
+        let f;
+        try { f = JSON.parse(text); } catch (_e) { throw new Error('That file isn’t a skyband backup'); }
+        if (!f || f.skyband !== 'encrypted-backup') throw new Error('That file isn’t a skyband backup');
+        if (f.v !== 1 || f.kdf !== 'PBKDF2-HMAC-SHA256' || f.cipher !== 'AES-256-GCM') throw new Error('This backup was made by a newer skyband');
+        if (!Number.isInteger(f.iter) || f.iter < 1000 || f.iter > 5000000) throw new Error('That backup file is damaged');
+        let salt, nonce, ct;
+        try { salt = unb64(f.salt); nonce = unb64(f.nonce); ct = unb64(f.ct); } catch (_e) { throw new Error('That backup file is damaged'); }
+        if (nonce.length !== 12 || ct.length < 16) throw new Error('That backup file is damaged');
+        const key = await backupKey(pass, salt, f.iter);
+        let clear;
+        try { clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce, additionalData: new TextEncoder().encode(BACKUP_AAD) }, key, ct); } catch (_e) { throw new Error('Wrong passphrase, or the file was changed'); }
+        const payload = JSON.parse(new TextDecoder().decode(clear));
+        if (!payload || payload.format !== 'skyband-backup') throw new Error('That file isn’t a skyband backup');
+        return payload;
+      }
+      // Android key names, values typed the way the Android app writes them.
+      function buildBackup() {
+        const s = (v) => ({ t: 's', v: typeof v === 'string' ? v : JSON.stringify(v) });
+        return {
+          format: 'skyband-backup', version: 1, app: 'web', created: new Date().toISOString(),
+          prefs: {
+            skyband_favorites: s(state.favorites.map(rbShape)),
+            skyband_recent: s(state.recent.map(rbShape)),
+            skyband_passport: s(state.passportCountries),
+            skyband_stats: s(loadStats()),
+            skyband_songs: s(loadSongs()),
+            skyband_font: s(state.fontTheme)
+          }
+        };
+      }
+      function backupJson(p, key) { const e = p && p[key]; if (!e || e.t !== 's' || typeof e.v !== 'string') return null; try { return JSON.parse(e.v); } catch (_e) { return null; } }
+      function previewBackup(payload) {
+        const p = payload.prefs || {};
+        const fav = backupJson(p, 'skyband_favorites'), pass = backupJson(p, 'skyband_passport');
+        return { saved: Array.isArray(fav) ? fav.length : 0, stamps: Array.isArray(pass) ? pass.length : 0, created: payload.created ? new Date(payload.created) : null };
+      }
+      // Saved stations, the log, stamps and songs are merged (nothing is lost); stats keep whichever has more time.
+      function restoreBackup(payload) {
+        const p = payload.prefs || {};
+        const usable = (r) => r && typeof r === 'object' && r.stationuuid && (r.url_resolved || r.url);
+        const fav = (backupJson(p, 'skyband_favorites') || []).filter(usable).map(normalizeStation);
+        const have = new Set(state.favorites.map((s) => s.stationuuid));
+        const addFav = fav.filter((s) => !have.has(s.stationuuid));
+        state.favorites = [...state.favorites, ...addFav];
+        saveStored('atlasfm_favorites', state.favorites);
+        const rec = (backupJson(p, 'skyband_recent') || []).filter(usable).map(normalizeStation);
+        const haveR = new Set(state.recent.map((s) => s.stationuuid));
+        state.recent = [...state.recent, ...rec.filter((s) => !haveR.has(s.stationuuid))].slice(0, 25);
+        const seenC = new Set(state.passportCountries.map((c) => String(c.country).toLowerCase()));
+        const addStamps = (backupJson(p, 'skyband_passport') || []).filter((c) => c && c.country && !seenC.has(String(c.country).toLowerCase()) && seenC.add(String(c.country).toLowerCase()))
+          .map((c) => ({ country: String(c.country), countryCode: String(c.countryCode || ''), lat: Number.isFinite(c.lat) ? c.lat : null, lng: Number.isFinite(c.lng) ? c.lng : null, city: c.city || c.country }));
+        state.passportCountries = [...state.passportCountries, ...addStamps];
+        saveStored('atlasfm_passport', state.passportCountries);
+        const st = backupJson(p, 'skyband_stats');
+        if (st && Number.isFinite(st.total) && st.total > loadStats().total) saveStored(STATS_KEY, st);
+        const inSongs = backupJson(p, 'skyband_songs');
+        if (Array.isArray(inSongs)) {
+          const mine = loadSongs(), keys = new Set(mine.map((s) => songDisplay(s).toLowerCase()));
+          saveStored(SONGS_KEY, [...mine, ...inSongs.filter((s) => s && typeof s.t === 'string' && !keys.has(songDisplay(s).toLowerCase()))].slice(0, 100));
+        }
+        const font = p.skyband_font && p.skyband_font.t === 's' ? p.skyband_font.v : null;
+        if (font && FONT_THEMES[font]) applyFontTheme(font);
+        state.suggestStatus = 'idle';
+        renderPassport(); renderStats(); renderSongPanel(); updatePlayerUI(); renderStationList();
+        return { savedAdded: addFav.length, stampsAdded: addStamps.length };
+      }
+
+      function openBackupDialog() {
+        const d = document.getElementById('backup-dialog'); if (!d) return;
+        dom.statusPopover.classList.add('hidden');
+        d.classList.remove('hidden');
+        setBackupMsg('');
+        document.getElementById('backup-restore-confirm').classList.add('hidden');
+      }
+      function setBackupMsg(m, bad) { const el = document.getElementById('backup-msg'); if (el) { el.textContent = m; el.className = `text-[11px] min-h-[1rem] ${bad ? 'text-rose-300' : 'text-slate-400'}`; } }
+      let pendingRestore = null;
+      async function backupDownload() {
+        const a = document.getElementById('backup-pass').value, b = document.getElementById('backup-pass2').value;
+        if (a.length < BACKUP_MIN_PASS) { setBackupMsg('Use a passphrase of at least 8 characters', true); return; }
+        if (a !== b) { setBackupMsg('The two passphrases don’t match', true); return; }
+        setBackupMsg('Encrypting…');
+        try {
+          const text = await encryptBackup(buildBackup(), a);
+          const d = new Date();
+          const name = `skyband-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.skyband`;
+          const url = URL.createObjectURL(new Blob([text], { type: 'application/octet-stream' }));
+          const link = document.createElement('a'); link.href = url; link.download = name; document.body.appendChild(link); link.click(); link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 2000);
+          setBackupMsg(`Saved ${name}. Keep the passphrase safe: it can’t be recovered.`);
+        } catch (e) { setBackupMsg(e.message || 'Couldn’t make the backup', true); }
+      }
+      async function backupOpenFile(file) {
+        const pass = document.getElementById('backup-pass').value;
+        if (!file) return;
+        if (!pass) { setBackupMsg('Type the backup’s passphrase first', true); return; }
+        setBackupMsg('Decrypting…');
+        try {
+          const text = typeof file.text === 'function' ? await file.text() : await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsText(file); });
+          const payload = await decryptBackup(text, pass);
+          const pv = previewBackup(payload);
+          pendingRestore = payload;
+          const c = document.getElementById('backup-restore-confirm');
+          document.getElementById('backup-restore-text').textContent = `${pv.created ? `Made ${pv.created.toLocaleString()}. ` : ''}${pv.saved} saved stations and ${pv.stamps} passport stamps will be added to yours.`;
+          c.classList.remove('hidden');
+          setBackupMsg('');
+        } catch (e) { setBackupMsg(e.message || 'Couldn’t open that backup', true); }
+      }
+      function backupConfirmRestore() {
+        if (!pendingRestore) return;
+        const r = restoreBackup(pendingRestore); pendingRestore = null;
+        document.getElementById('backup-restore-confirm').classList.add('hidden');
+        setBackupMsg(`Restored: ${r.savedAdded} new saved stations, ${r.stampsAdded} new stamps.`);
+        showToast('Restored from backup');
+      }
+
       // ---- Listening stats (stored only on this device) ------------------------------
       const STATS_KEY = 'skyband_stats';
       const STATS_TICK_S = 10;
@@ -2337,6 +2706,7 @@
         dom.passportStamps.addEventListener('click', (e) => {
           const btn = e.target.closest('[data-stamp-country]'); if (!btn) return;
           const entry = state.passportCountries.find((c) => c.country === btn.dataset.stampCountry);
+          if (entry && !(Number.isFinite(entry.lat) && Number.isFinite(entry.lng))) { dom.statusPopover.classList.add('hidden'); runSmartOmnibox(entry.country); return; }
           if (entry) {
             dom.statusPopover.classList.add('hidden');
             state.location = { city: entry.city || entry.country, county: '', state: '', country: entry.country, countryCode: entry.countryCode, lat: entry.lat, lng: entry.lng };
@@ -2369,7 +2739,13 @@
           updateLocationUI(); flyMapToScope(); loadStationsForScope();
         });
 
-        document.querySelectorAll('.nav-tab').forEach((btn) => btn.addEventListener('click', () => { if (btn.dataset.tab === 'air') { openAirTab(); return; } state.activeTab = btn.dataset.tab; renderStationList(); }));
+        document.getElementById('btn-more-like').addEventListener('click', () => { if (!state.currentStation) { showToast('Play a station first'); return; } dom.playerMorePopover.classList.add('hidden'); openForYou(state.currentStation); });
+        document.getElementById('btn-open-backup').addEventListener('click', openBackupDialog);
+        document.getElementById('btn-close-backup').addEventListener('click', () => document.getElementById('backup-dialog').classList.add('hidden'));
+        document.getElementById('btn-backup-download').addEventListener('click', () => backupDownload());
+        document.getElementById('backup-file').addEventListener('change', (e) => { backupOpenFile(e.target.files && e.target.files[0]); e.target.value = ''; });
+        document.getElementById('btn-backup-restore').addEventListener('click', backupConfirmRestore);
+        document.querySelectorAll('.nav-tab').forEach((btn) => btn.addEventListener('click', () => { if (btn.dataset.tab === 'air') { openAirTab(); return; } if (btn.dataset.tab === 'foryou') { state.similarSeed = null; state.activeTab = 'foryou'; renderStationList(); loadSuggestions(state.suggestStatus === 'error'); return; } state.activeTab = btn.dataset.tab; renderStationList(); }));
         document.getElementById('band-chips').addEventListener('click', (e) => { const b = e.target.closest('.band-btn'); if (b) { state.band = b.dataset.band; renderStationList(); } });
         document.getElementById('genre-chips').addEventListener('click', (e) => { const g = e.target.closest('.genre-btn'); if (g) { state.genre = g.dataset.genre; renderStationList(); } });
         dom.sortSelect.addEventListener('change', () => { state.sortBy = dom.sortSelect.value; renderStationList(); });

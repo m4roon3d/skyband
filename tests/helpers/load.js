@@ -30,6 +30,9 @@ window.__sb = {
   computeNightCircleGeoJson, isPointVisibleOnGlobe, getVisibleStations, renderSignalInline,
   fetchRadioBrowser, loadStationsForScope, runSmartOmnibox, resolveLocationFromCoords,
   jumpWithFlightArc, followTheNight, followGoldenHour, toggleWorldTour, stopWorldTour, flyNextTourStop,
+  tagsOf, buildTaste, tasteQueries, rankSuggestions, loadSuggestions, openForYou, currentTaste,
+  parseSong, songLinks, loadSongs, logSong, renderSongPanel,
+  encryptBackup, decryptBackup, buildBackup, previewBackup, restoreBackup, backupOpenFile, backupConfirmRestore, openBackupDialog,
   stampPassport, renderPassport, playStation, handleStreamError, playAdjacent, toggleFavorite,
   togglePlayPause, spinGlobe, setSleepTimer, startAmbientFx, stopAmbientFx, applyFontTheme,
   renderStationList, renderVectorMap, renderDiagnostics, setMapProjection, showToast, updatePlayerUI,
@@ -209,6 +212,11 @@ async function loadApp(opts = {}) {
     resume() {}
   }
   window.AudioContext = FakeAudioContext;
+
+  // ---- WebCrypto (encrypted backup): jsdom has no SubtleCrypto, Node does.
+  if (!window.TextEncoder) window.TextEncoder = require('node:util').TextEncoder;
+  if (!window.TextDecoder) window.TextDecoder = require('node:util').TextDecoder;
+  if (!window.crypto || !window.crypto.subtle) Object.defineProperty(window, 'crypto', { value: require('node:crypto').webcrypto, configurable: true });
 
   // ---- Hls + lucide + Leaflet stubs
   class FakeHls {

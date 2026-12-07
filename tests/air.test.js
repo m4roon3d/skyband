@@ -23,7 +23,7 @@ describe('AIR (All India Radio) section', () => {
   it('sits in the nav between Featured and Saved', async () => {
     const app = await loadApp({ radio });
     const tabs = [...app.document.querySelectorAll('.nav-tab')].map((b) => b.dataset.tab);
-    assert.deepEqual(tabs, ['explore', 'featured', 'air', 'favorites', 'recent']);
+    assert.deepEqual(tabs, ['explore', 'featured', 'air', 'foryou', 'favorites', 'recent']);
     app.close();
   });
 
