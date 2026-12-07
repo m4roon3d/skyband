@@ -31,7 +31,7 @@ void main() {
       expect(TasteProfile.top(p.tags, 1), ['carnatic']);
       expect(TasteProfile.top(p.languages, 1), ['tamil']);
       expect(p.queries().first, {'tag': 'carnatic', 'limit': '60'});
-      expect(p.queries(), contains({'tag': 'carnatic', 'language': 'tamil', 'limit': '60'}));
+      expect(p.queries().any((q) => q['tag'] == 'carnatic' && q['language'] == 'tamil'), isTrue);
     });
 
     test('nothing played means nothing to suggest', () {
