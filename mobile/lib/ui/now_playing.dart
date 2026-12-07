@@ -89,6 +89,24 @@ class NowPlayingScreen extends StatelessWidget {
                 ),
               ),
             ]),
+            if (app.currentFormat case final f?)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: ActionChip(
+                  key: const Key('stream-format'),
+                  visualDensity: VisualDensity.compact,
+                  avatar: Icon(f.isStereo ? Icons.headphones_rounded : Icons.hearing_rounded, size: 16, color: f.isStereo ? p.accent2 : p.gold),
+                  label: Text([f.label, if (f.bitrate > 0) '${f.bitrate}k ${f.codec}' else f.codec].join(' · ')),
+                  onPressed: () => showDialog<void>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                      title: Text(f.label),
+                      content: Text('${f.detail}\n\nRead from the stream itself: ${f.codec}${f.bitrate > 0 ? ', ${f.bitrate} kbps' : ''}${f.sampleRate > 0 ? ', ${(f.sampleRate / 1000).toStringAsFixed(f.sampleRate % 1000 == 0 ? 0 : 1)} kHz' : ''}.'),
+                      actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+                    ),
+                  ),
+                ),
+              ),
             const SizedBox(height: 18),
             Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               IconButton(iconSize: 34, tooltip: 'Previous station', onPressed: () => AppScope.read(context).previous(), icon: Icon(Icons.skip_previous_rounded, color: p.text)),

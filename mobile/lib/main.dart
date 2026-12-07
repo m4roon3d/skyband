@@ -13,6 +13,7 @@ import 'services/art.dart';
 import 'services/device.dart';
 import 'services/error_log.dart';
 import 'services/song.dart';
+import 'services/stream_format.dart';
 import 'services/media_session.dart';
 import 'services/now_playing.dart';
 import 'services/player.dart';
@@ -57,6 +58,7 @@ Future<void> main() async {
     nowPlaying: NowPlayingClient(),
     device: device,
     sampler: StreamSampler(),
+    formatProbe: StreamProbe(),
     // A token can be built in at release time (GitHub secret AUDD_API_TOKEN) or set in Settings.
     recognizer: _auddToken.isEmpty ? null : AuddRecognizer(_auddToken),
   );
