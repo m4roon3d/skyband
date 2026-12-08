@@ -31,7 +31,7 @@ window.__sb = {
   fetchRadioBrowser, loadStationsForScope, runSmartOmnibox, resolveLocationFromCoords,
   jumpWithFlightArc, followTheNight, followGoldenHour, toggleWorldTour, stopWorldTour, flyNextTourStop,
   tagsOf, buildTaste, tasteQueries, rankSuggestions, loadSuggestions, openForYou, currentTaste,
-  parseSong, songLinks, loadSongs, logSong, renderSongPanel,
+  parseSong, songLinks, loadSongs, logSong, renderSongPanel, fetchAlbumArt, coverMatches, currentCover,
   encryptBackup, decryptBackup, buildBackup, previewBackup, restoreBackup, backupOpenFile, backupConfirmRestore, openBackupDialog,
   stampPassport, renderPassport, playStation, handleStreamError, playAdjacent, toggleFavorite,
   togglePlayPause, spinGlobe, setSleepTimer, startAmbientFx, stopAmbientFx, applyFontTheme,
@@ -164,6 +164,7 @@ async function loadApp(opts = {}) {
       return jsonResponse(data);
     }
     if (opts.nowPlaying && (u.startsWith('https://api.somafm.com/') || u.startsWith('https://api.kexp.org/'))) return jsonResponse(await opts.nowPlaying(u));
+    if (u.startsWith('https://itunes.apple.com/')) return jsonResponse(opts.itunes ? await opts.itunes(new URL(u).searchParams) : { resultCount: 0, results: [] });
     throw new Error(`Unmocked fetch: ${u}`);
   };
 

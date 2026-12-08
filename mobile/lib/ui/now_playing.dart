@@ -63,7 +63,21 @@ class NowPlayingScreen extends StatelessWidget {
                   border: Border.all(color: p.accent.withValues(alpha: 0.3)),
                   boxShadow: [BoxShadow(color: p.accent.withValues(alpha: 0.12), blurRadius: 50, offset: const Offset(0, 20))],
                 ),
-                child: Icon(app.isPlaying ? Icons.graphic_eq : Icons.radio, size: 92, color: p.accent),
+                clipBehavior: Clip.antiAlias,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 400),
+                  child: app.albumArt == null
+                      ? Icon(app.isPlaying ? Icons.graphic_eq : Icons.radio, key: const ValueKey('icon'), size: 92, color: p.accent)
+                      : Image.network(
+                          app.albumArt.toString(),
+                          key: ValueKey(app.albumArt),
+                          width: 210,
+                          height: 210,
+                          fit: BoxFit.cover,
+                          semanticLabel: 'Album cover',
+                          errorBuilder: (_, _, _) => Icon(Icons.radio, size: 92, color: p.accent),
+                        ),
+                ),
               ),
             ),
             const SizedBox(height: 18),

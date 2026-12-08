@@ -8,6 +8,7 @@ import 'package:timezone/data/latest.dart' as tzdata;
 
 import 'app.dart';
 import 'geo/astro.dart';
+import 'services/album_art.dart';
 import 'services/ambient.dart';
 import 'services/art.dart';
 import 'services/device.dart';
@@ -59,6 +60,7 @@ Future<void> main() async {
     device: device,
     sampler: StreamSampler(),
     formatProbe: StreamProbe(),
+    artClient: AlbumArtClient(),
     // A token can be built in at release time (GitHub secret AUDD_API_TOKEN) or set in Settings.
     recognizer: _auddToken.isEmpty ? null : AuddRecognizer(_auddToken),
   );

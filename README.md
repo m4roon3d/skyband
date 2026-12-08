@@ -61,6 +61,7 @@ See [docs/CLAUDE_HANDOVER.md](docs/CLAUDE_HANDOVER.md) for the original handover
 - **Listening stats**: Today, last 7 days, countries heard and most-played stations, in the skyband menu. Stored only in this browser.
 - **Featured chip**: one tap next to Best for the free official high-quality streams.
 - **For you**: a tab of stations like the ones you save and play, each with a reason ("Jazz, like Smooth Jazz 24"). **More like this station** in the player menu does the same for one station.
+- **Album covers**: when the song is known, its cover comes from Apple's free iTunes Search. It's used only when the artist and title really match, and shows in the player pill, the player menu and the lock screen.
 - **Songs**: when a station names its track (SomaFM, KEXP), the player menu links it to Spotify, YouTube Music, Apple Music, JioSaavn and YouTube, and keeps a Recent songs list.
 - **Encrypted backup**: skyband menu › Encrypted backup downloads saved stations, passport, log, stats and songs locked with your passphrase (AES-256-GCM, PBKDF2-SHA256, done in the browser). It's the same file format as the Android app, so backups move both ways.
 - **AIR (All India Radio)**: an AIR tab in the filter shelf (or type `AIR` / `akashvani` in search) lists Akashvani, Vividh Bharati, FM Gold, FM Rainbow and regional AIR stations, fetched live and health-checked from Radio Browser.

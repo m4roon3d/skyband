@@ -447,6 +447,7 @@
     <div class="pointer-events-auto frosted-pop rounded-full px-3 py-2 flex items-center justify-between gap-3 relative">
       <div class="flex items-center gap-2.5 min-w-0 flex-1 pl-1">
         <span id="player-led" class="w-2.5 h-2.5 rounded-full bg-slate-600 shrink-0"></span>
+        <img id="player-art" alt="Album cover" class="hidden w-9 h-9 rounded-lg object-cover shrink-0 ring-1 ring-white/10" />
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-2">
             <p id="player-title" class="font-display text-[13.5px] font-bold text-white truncate">Ready to Tune</p>
@@ -783,6 +784,7 @@
         passportCountries: loadStored('atlasfm_passport', []),
         recent: [],
         suggestions: [],
+        albumArt: null, // { text, url } for the song on the air
         suggestStatus: 'idle', // 'idle' | 'loading' | 'ready' | 'error'
         similarSeed: null, // a station for "More like this"; null means For you
         sessionStreamHealth: {},
@@ -1961,18 +1963,27 @@
         if (!st) {
           dom.playerTitle.textContent = 'Ready to Tune'; dom.playerSignalSlot.innerHTML = '';
           dom.playerSubtitle.textContent = 'Drag to spin the globe or click any country';
-          dom.playerLed.className = 'w-2.5 h-2.5 rounded-full bg-slate-600 shrink-0'; return;
+          dom.playerLed.className = 'w-2.5 h-2.5 rounded-full bg-slate-600 shrink-0';
+          const ae = document.getElementById('player-art'); if (ae) { ae.classList.add('hidden'); ae.removeAttribute('src'); }
+          return;
         }
         const sig = computeStreamReliability(st);
         dom.playerTitle.textContent = st.name; dom.playerSignalSlot.innerHTML = renderSignalInline(sig);
         dom.playerSubtitle.textContent = [st.freqLabel !== 'WEB' ? st.freqLabel : null, st.state || st.country, `${st.codec}${st.bitrate ? ' ' + st.bitrate + 'k' : ''}`].filter(Boolean).join(' · ');
         if (state.nowPlaying && state.nowPlaying.uuid === st.stationuuid && state.nowPlaying.text) dom.playerSubtitle.textContent = '♪ ' + state.nowPlaying.text;
+        const cover = currentCover();
+        const artEl = document.getElementById('player-art');
+        if (artEl) {
+          if (cover) { if (artEl.getAttribute('src') !== cover) artEl.setAttribute('src', cover); artEl.classList.remove('hidden'); }
+          else { artEl.classList.add('hidden'); artEl.removeAttribute('src'); }
+        }
         const isFav = state.favorites.some((f) => f.stationuuid === st.stationuuid);
         dom.playerFavBtn.className = isFav ? 'press w-8 h-8 rounded-full bg-rose-500/15 text-rose-400 flex items-center justify-center' : 'press w-8 h-8 rounded-full hover:bg-white/10 text-slate-400 flex items-center justify-center';
         if (override === 'ERROR') dom.playerLed.className = 'w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0';
         else if (state.isLoadingAudio) dom.playerLed.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0';
         else if (state.isPlaying) dom.playerLed.className = 'w-2.5 h-2.5 rounded-full bg-[#2ee59d] led-live shrink-0';
         else dom.playerLed.className = 'w-2.5 h-2.5 rounded-full bg-slate-500 shrink-0';
+        if (cover) dom.playerLed.classList.add('hidden'); // the cover takes the light's place
         dom.btnPlayPause.innerHTML = `<i data-lucide="${state.isPlaying ? 'pause' : 'play'}" class="w-4 h-4 fill-current"></i>`;
         if (window.lucide) window.lucide.createIcons();
         updateMediaSession(); syncNowPlayingPoll(); renderSongPanel();
@@ -2019,8 +2030,8 @@
         try {
           const text = String(await fetchNowPlayingText(src) || '').trim().slice(0, 140);
           if (seq !== nowPlayingSeq || !state.currentStation || state.currentStation.stationuuid !== uuid) return;
-          if (!text) { if (state.nowPlaying) { state.nowPlaying = null; updatePlayerUI(); } return; }
-          if (!state.nowPlaying || state.nowPlaying.uuid !== uuid || state.nowPlaying.text !== text) { state.nowPlaying = { uuid, text }; logSong(text); updatePlayerUI(); }
+          if (!text) { if (state.nowPlaying) { state.nowPlaying = null; state.albumArt = null; updatePlayerUI(); } return; }
+          if (!state.nowPlaying || state.nowPlaying.uuid !== uuid || state.nowPlaying.text !== text) { state.nowPlaying = { uuid, text }; logSong(text); updatePlayerUI(); refreshAlbumArt(); }
         } catch (_e) { /* offline / blocked: keep the normal subtitle */ }
       }
 
@@ -2055,7 +2066,9 @@
           if (typeof window.MediaMetadata === 'function') {
             ms.metadata = new window.MediaMetadata({
               title: track || st.name, artist: track ? st.name : [st.state, st.country].filter(Boolean).join(', '), album: 'skyband',
-              artwork: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' }]
+              artwork: currentCover()
+                ? [{ src: currentCover(), sizes: '600x600', type: 'image/jpeg' }]
+                : [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' }]
             });
           }
           ms.playbackState = state.isPlaying ? 'playing' : 'paused';
@@ -2340,6 +2353,55 @@
         loadSuggestions(true);
       }
 
+      // ---- Album covers: Apple's free iTunes Search, only when artist and title really match ----------
+      const artCache = new Map();
+      const cleanSongText = (x) => String(x || '').toLowerCase().replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\b(feat|ft|featuring)\b.*$/, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      const songWords = (x) => new Set(cleanSongText(x).split(' ').filter((w) => w.length >= 2));
+      function coverMatches(song, artist, track) {
+        const a = cleanSongText(song.t), b = cleanSongText(track);
+        if (!a || !b) return false;
+        if (!(a === b || (a.length >= 4 && b.startsWith(a)) || (b.length >= 4 && a.startsWith(b)))) return false;
+        const mine = songWords(song.a), theirs = songWords(artist);
+        if (!mine.size) return false;
+        return [...mine].some((w) => w.length >= 3 && theirs.has(w)) || cleanSongText(artist).includes(cleanSongText(song.a));
+      }
+      async function fetchAlbumArt(text) {
+        const song = parseSong(text);
+        if (!song.a || !song.t) return null;
+        const key = songDisplay(song).toLowerCase();
+        if (artCache.has(key)) return artCache.get(key);
+        let found = null;
+        try {
+          const q = new URLSearchParams({ term: `${song.a} ${song.t}`, media: 'music', entity: 'song', limit: '8' });
+          const r = await fetch(`https://itunes.apple.com/search?${q}`);
+          if (!r.ok) return null;
+          const j = await r.json();
+          for (const x of (j && j.results) || []) {
+            const art = x && x.artworkUrl100;
+            if (typeof art !== 'string' || !art.startsWith('https://')) continue;
+            if (!coverMatches(song, x.artistName || '', x.trackName || '')) continue;
+            found = art.replace(/\/\d+x\d+(bb)?\.(jpg|png)$/, '/600x600bb.jpg');
+            break;
+          }
+        } catch (_e) { return null; }
+        if (artCache.size > 200) artCache.clear();
+        artCache.set(key, found);
+        return found;
+      }
+      let artSeq = 0;
+      async function refreshAlbumArt() {
+        const np = state.nowPlaying;
+        const seq = ++artSeq;
+        if (!np || !np.text) { if (state.albumArt) { state.albumArt = null; updatePlayerUI(); } return; }
+        if (state.albumArt && state.albumArt.text === np.text) return;
+        state.albumArt = null;
+        const url = await fetchAlbumArt(np.text);
+        if (seq !== artSeq || !state.nowPlaying || state.nowPlaying.text !== np.text) return;
+        state.albumArt = url ? { text: np.text, url } : null;
+        updatePlayerUI();
+      }
+      const currentCover = () => (state.albumArt && state.nowPlaying && state.currentStation && state.nowPlaying.uuid === state.currentStation.stationuuid && state.albumArt.text === state.nowPlaying.text ? state.albumArt.url : null);
+
       // ---- Songs: where to listen, and the songs you've heard ------------------------
       const SONGS_KEY = 'skyband_songs';
       function parseSong(text) {
@@ -2383,7 +2445,7 @@
         const songs = loadSongs();
         const chips = (s) => songLinks(s).map((x) => `<a href="${escapeHtml(x.url)}" target="_blank" rel="noopener" data-song-link="${x.id}" class="press px-2 py-0.5 rounded-lg bg-white/5 hover:bg-white/10 text-[10.5px] text-slate-200">${escapeHtml(x.label)}</a>`).join('');
         box.innerHTML = (np
-          ? `<div class="text-[10px] uppercase tracking-wider text-slate-500">Now playing</div><div class="text-[12px] font-semibold text-white truncate" id="song-now">${escapeHtml(songDisplay(np))}</div><div class="flex flex-wrap gap-1 mt-1">${chips(np)}</div>`
+          ? `<div class="flex gap-2.5 items-start">${currentCover() ? `<img id="song-cover" src="${escapeHtml(currentCover())}" alt="Album cover" class="w-14 h-14 rounded-lg object-cover shrink-0 ring-1 ring-white/10" />` : ''}<div class="min-w-0 flex-1"><div class="text-[10px] uppercase tracking-wider text-slate-500">Now playing</div><div class="text-[12px] font-semibold text-white truncate" id="song-now">${escapeHtml(songDisplay(np))}</div></div></div><div class="flex flex-wrap gap-1 mt-1">${chips(np)}</div>`
           : `<div class="text-[10.5px] text-slate-500">Song names show for stations that publish them (SomaFM, KEXP).</div>`)
           + (songs.length
             ? `<details class="mt-2"><summary class="cursor-pointer text-[11px] text-slate-300">Recent songs (${songs.length})</summary><div class="mt-1 space-y-1.5 max-h-40 overflow-y-auto thin-scroll" id="song-history">${songs.slice(0, 20).map((s) => `<div><div class="text-[11px] text-slate-200 truncate">${escapeHtml(songDisplay(s))}</div><div class="flex flex-wrap gap-1 mt-0.5">${chips(s)}</div></div>`).join('')}</div></details>`

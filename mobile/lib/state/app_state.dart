@@ -9,6 +9,7 @@ import '../geo/astro.dart';
 import '../geo/projection.dart';
 import '../models/place.dart';
 import '../models/station.dart';
+import '../services/album_art.dart';
 import '../services/ambient.dart';
 import '../services/device.dart';
 import '../services/error_log.dart';
@@ -91,6 +92,7 @@ class AppState extends ChangeNotifier {
     this.device,
     this.sampler,
     this.formatProbe,
+    this.artClient,
     SongRecognizer? recognizer,
     NowPlayingClient? nowPlaying,
     Random? random,
@@ -118,6 +120,25 @@ class AppState extends ChangeNotifier {
 
   /// Records a sample of the stream for song recognition (null in tests that don't need it).
   final StreamSampler? sampler;
+
+  /// Album covers for the song on the air (iTunes Search).
+  final AlbumArtClient? artClient;
+
+  /// The cover of the song on the air, when one was found.
+  Uri? albumArt;
+  int _artSeq = 0;
+
+  Future<void> _findArt(Song s) async {
+    final c = artClient;
+    final seq = ++_artSeq;
+    if (c == null) return;
+    final found = await c.find(s);
+    if (seq != _artSeq || _disposed || song != s) return;
+    if (found != albumArt) {
+      albumArt = found;
+      notifyListeners();
+    }
+  }
 
   /// Reads a stream's real channel layout (stereo or mono) once it plays.
   final StreamProbe? formatProbe;
@@ -657,6 +678,8 @@ class AppState extends ChangeNotifier {
     status = PlayerStatus.loading;
     nowPlayingText = null;
     song = null;
+    albumArt = null;
+    _artSeq++;
     _heard = false;
     _reconnects = 0;
     _remember(s);
@@ -747,6 +770,8 @@ class AppState extends ChangeNotifier {
     current = s;
     nowPlayingText = null;
     song = null;
+    albumArt = null;
+    _artSeq++;
     _heard = false;
     _reconnects = 0;
     _remember(s);
@@ -869,6 +894,11 @@ class AppState extends ChangeNotifier {
   List<Song> _songLog = [];
 
   void _setSong(Song? s) {
+    if (s?.display != song?.display) {
+      albumArt = null;
+      _artSeq++;
+      if (s != null) unawaited(_findArt(s));
+    }
     song = s;
     nowPlayingText = s?.display;
     if (s != null && (_songLog.isEmpty || _songLog.first != s)) {
@@ -907,6 +937,8 @@ class AppState extends ChangeNotifier {
     if (t == null) {
       if (song?.source == SongSource.stream) {
         song = null;
+        albumArt = null;
+        _artSeq++;
         nowPlayingText = null;
         notifyListeners();
       }
