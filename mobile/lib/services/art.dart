@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import '../ui/theme.dart';
@@ -10,6 +11,9 @@ import '../ui/theme.dart';
 abstract class ArtMaker {
   /// A PNG for [name] in [palette]'s colours. Null when it can't be made.
   Future<File?> make(String id, String name, SkyPalette palette);
+
+  /// An album cover downloaded and rounded to match, for the home-screen widget. Null on failure.
+  Future<File?> cover(Uri url);
 }
 
 /// Up to two letters from a station name: "Radio Paradise" → "RP", "KEXP 90.3" → "KE".
@@ -48,6 +52,38 @@ class CanvasArtMaker implements ArtMaker {
       // A new name per tile: the lock screen caches artwork by its address.
       final file = File('${dir.path}/art_${key.hashCode.toUnsigned(32).toRadixString(16)}.png');
       await file.writeAsBytes(png, flush: true);
+      _made[key] = file;
+      _prune(dir);
+      return file;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<File?> cover(Uri url) async {
+    final key = 'cover|$url';
+    final hit = _made[key];
+    if (hit != null && hit.existsSync()) return hit;
+    try {
+      final r = await http.get(url).timeout(const Duration(seconds: 10));
+      if (r.statusCode != 200 || r.bodyBytes.length < 500) return null;
+      final codec = await ui.instantiateImageCodec(r.bodyBytes, targetWidth: size, targetHeight: size);
+      final frame = await codec.getNextFrame();
+      const s = 512.0;
+      final rec = ui.PictureRecorder();
+      final c = ui.Canvas(rec, const ui.Rect.fromLTWH(0, 0, s, s));
+      c.clipRRect(ui.RRect.fromRectAndRadius(const ui.Rect.fromLTWH(0, 0, s, s), const ui.Radius.circular(112)));
+      c.drawImageRect(frame.image, ui.Rect.fromLTWH(0, 0, frame.image.width.toDouble(), frame.image.height.toDouble()),
+          const ui.Rect.fromLTWH(0, 0, s, s), ui.Paint()..filterQuality = ui.FilterQuality.medium);
+      final img = await rec.endRecording().toImage(size, size);
+      final data = await img.toByteData(format: ui.ImageByteFormat.png);
+      img.dispose();
+      frame.image.dispose();
+      final dir = Directory('${(await getApplicationSupportDirectory()).path}/art');
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+      final file = File('${dir.path}/cover_${url.toString().hashCode.toUnsigned(32).toRadixString(16)}.png');
+      await file.writeAsBytes(data!.buffer.asUint8List(), flush: true);
       _made[key] = file;
       _prune(dir);
       return file;

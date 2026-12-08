@@ -20,6 +20,8 @@ class SurfaceSync {
   String? _widgetKey;
   String? _artKey;
   String? _artPath;
+  Uri? _coverUrl;
+  String? _coverPath;
   int _seq = 0;
 
   void start() {
@@ -64,6 +66,18 @@ class SurfaceSync {
       }
     }
 
+    // The album cover, when the song's is known: the lock screen loads it itself, the widget needs a file.
+    final cover = app.albumArt;
+    if (cover != _coverUrl) {
+      _coverUrl = cover;
+      _coverPath = null;
+      if (cover != null && art != null) {
+        final f = await art!.cover(cover);
+        if (_coverUrl != cover) return; // the song changed meanwhile; that push covers it
+        _coverPath = f?.path;
+      }
+    }
+
     final (title, subtitle) = lines(app);
     final fav = s != null && app.isFavorite(s);
 
@@ -79,7 +93,7 @@ class SurfaceSync {
               album: 'skyband',
               status: app.status,
               favorite: fav,
-              artUri: _artPath != null ? Uri.file(_artPath!) : logo,
+              artUri: cover ?? (_artPath != null ? Uri.file(_artPath!) : logo),
             );
       final k = info?.key ?? 'none';
       if (k != _sessionKey) {
@@ -100,7 +114,7 @@ class SurfaceSync {
         hasStation: s != null,
         opacity: app.widgetOpacity,
         glow: app.widgetGlow,
-        artPath: _artPath,
+        artPath: _coverPath ?? _artPath,
         initials: s == null ? '♪' : stationInitials(s.name),
         colors: {
           'bg': p.isDark ? p.bg.toARGB32() : p.surface.toARGB32(),

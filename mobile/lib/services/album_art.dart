@@ -1,0 +1,64 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'song.dart';
+
+/// Album covers for the song on the air, from Apple's free iTunes Search (no key).
+/// A cover is only used when the result's artist and title really match: no cover beats a wrong one.
+class AlbumArtClient {
+  AlbumArtClient({http.Client? client}) : _client = client ?? http.Client();
+  final http.Client _client;
+  final _cache = <String, Uri?>{};
+
+  static String _clean(String x) => x
+      .toLowerCase()
+      .replaceAll(RegExp(r'\(.*?\)|\[.*?\]'), ' ') // (Remastered 2011), [Live]
+      .replaceAll(RegExp(r'\b(feat|ft|featuring)\b.*$'), ' ')
+      .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
+      .trim();
+
+  static Set<String> _words(String x) => _clean(x).split(' ').where((w) => w.length >= 2).toSet();
+
+  /// Same song? Titles must match (allowing extra words like "- Radio Edit"); artists must share a name.
+  static bool matches(Song s, String artist, String track) {
+    final a = _clean(s.title), b = _clean(track);
+    if (a.isEmpty || b.isEmpty) return false;
+    final titleOk = a == b || (a.length >= 4 && b.startsWith(a)) || (b.length >= 4 && a.startsWith(b));
+    if (!titleOk) return false;
+    final mine = _words(s.artist), theirs = _words(artist);
+    if (mine.isEmpty) return false; // a title alone is too ambiguous
+    return mine.intersection(theirs).any((w) => w.length >= 3) || _clean(artist).contains(_clean(s.artist));
+  }
+
+  /// A ~600 px cover, or null.
+  Future<Uri?> find(Song s) async {
+    if (s.artist.isEmpty || s.title.isEmpty) return null;
+    final key = s.display.toLowerCase();
+    if (_cache.containsKey(key)) return _cache[key];
+    Uri? found;
+    try {
+      final q = Uri.https('itunes.apple.com', '/search', {'term': '${s.artist} ${s.title}', 'media': 'music', 'entity': 'song', 'limit': '8'});
+      final r = await _client.get(q).timeout(const Duration(seconds: 8));
+      if (r.statusCode == 200) {
+        final j = jsonDecode(utf8.decode(r.bodyBytes));
+        final results = j is Map ? j['results'] : null;
+        if (results is List) {
+          for (final x in results.whereType<Map>()) {
+            final art = x['artworkUrl100'];
+            if (art is! String || !art.startsWith('https://')) continue;
+            if (!matches(s, '${x['artistName'] ?? ''}', '${x['trackName'] ?? ''}')) continue;
+            found = Uri.parse(art.replaceFirst(RegExp(r'/\d+x\d+(bb)?\.(jpg|png)$'), '/600x600bb.jpg'));
+            break;
+          }
+        }
+      }
+    } catch (_) {
+      return null; // offline: try again next time
+    }
+    if (_cache.length > 200) _cache.clear();
+    _cache[key] = found;
+    return found;
+  }
+}
