@@ -53,15 +53,29 @@ class SongLink {
 }
 
 /// Where to listen: direct links from recognition first, then searches that open the app if installed.
+/// What to type into a streaming app's search: no "(Radio Edit)", "[Live]", "feat. …" or "Official Video".
+String searchText(Song s) {
+  String clean(String x) => x
+      .replaceAll(RegExp(r'\(.*?\)|\[.*?\]'), ' ')
+      .replaceAll(RegExp(r'\s(feat\.?|ft\.?|featuring)\s.*$', caseSensitive: false), ' ')
+      .replaceAll(RegExp(r'\b(official (music )?video|official audio|lyrics?( video)?|radio edit|remaster(ed)?( \d{4})?|hd|hq)\b', caseSensitive: false), ' ')
+      .replaceAll(RegExp(r'[\s\-–—|]+$'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  final t = clean(s.title).isEmpty ? s.title.trim() : clean(s.title);
+  final a = clean(s.artist.split(RegExp(r',|&| x | and ', caseSensitive: false)).first);
+  return a.isEmpty ? t : '$a $t';
+}
+
 List<SongLink> songLinks(Song s) {
-  final q = Uri.encodeComponent(s.artist.isEmpty ? s.title : '${s.artist} ${s.title}');
+  final q = Uri.encodeComponent(searchText(s));
   Uri direct(String key, String fallback) => Uri.parse(s.links[key] ?? fallback);
   return [
     SongLink('spotify', 'Spotify', direct('spotify', 'https://open.spotify.com/search/$q')),
     SongLink('ytmusic', 'YouTube Music', direct('ytmusic', 'https://music.youtube.com/search?q=$q')),
     SongLink('apple', 'Apple Music', direct('apple', 'https://music.apple.com/search?term=$q')),
     SongLink('jiosaavn', 'JioSaavn', Uri.parse('https://www.jiosaavn.com/search/$q')),
-    SongLink('youtube', 'YouTube', Uri.parse('https://www.youtube.com/results?search_query=$q')),
+    SongLink('youtube', 'YouTube', direct('youtube', 'https://www.youtube.com/results?search_query=$q')),
     if (s.links['songlink'] case final l?) SongLink('songlink', 'All services', Uri.parse(l)),
   ];
 }
@@ -88,6 +102,9 @@ String? cleanStreamTitle(String? raw, Station s) {
 abstract class SongRecognizer {
   String get name;
 
+  /// How much of the stream to record for this service.
+  int get sampleSeconds => 10;
+
   /// Null when the service couldn't place it. Throws [RecognizeException] for service errors.
   Future<Song?> identify(Uint8List audio);
 }
@@ -108,6 +125,9 @@ class AuddRecognizer implements SongRecognizer {
 
   @override
   String get name => 'AudD';
+
+  @override
+  int get sampleSeconds => 10;
 
   @override
   Future<Song?> identify(Uint8List audio) async {
@@ -146,6 +166,78 @@ class AuddRecognizer implements SongRecognizer {
       links: links,
       source: SongSource.identified,
     );
+  }
+}
+
+/// audiotag.info: free up to 3 hours of audio a month. Upload a clip, then ask for the result until it's ready.
+class AudioTagRecognizer implements SongRecognizer {
+  AudioTagRecognizer(this.key, {http.Client? client, this.pause = const Duration(seconds: 2)}) : _client = client ?? http.Client();
+
+  final String key;
+  final http.Client _client;
+
+  /// Between result checks (zero in tests).
+  final Duration pause;
+
+  static final _api = Uri.parse('https://audiotag.info/api');
+
+  @override
+  String get name => 'AudioTag';
+
+  @override
+  int get sampleSeconds => 15; // AudioTag recommends 15 to 30 s
+
+  Future<Map<Object?, Object?>> _post(http.BaseRequest req) async {
+    final http.Response r;
+    try {
+      r = await http.Response.fromStream(await _client.send(req).timeout(const Duration(seconds: 30)));
+    } on TimeoutException {
+      throw const RecognizeException('The recognition service took too long');
+    } catch (_) {
+      throw const RecognizeException('Couldn’t reach the recognition service');
+    }
+    if (r.statusCode != 200) throw RecognizeException('Recognition service error (${r.statusCode})');
+    final j = jsonDecode(utf8.decode(r.bodyBytes));
+    if (j is! Map) throw const RecognizeException('Unexpected answer from the recognition service');
+    if (j['success'] != true) throw RecognizeException('Recognition: ${j['error'] ?? 'error'}');
+    return j;
+  }
+
+  @override
+  Future<Song?> identify(Uint8List audio) async {
+    final up = http.MultipartRequest('POST', _api)
+      ..fields['apikey'] = key
+      ..fields['action'] = 'identify'
+      ..files.add(http.MultipartFile.fromBytes('file', audio, filename: 'sample.mp3'));
+    final job = await _post(up);
+    final token = job['token'];
+    if (token is! String || token.isEmpty) throw const RecognizeException('Unexpected answer from the recognition service');
+    for (var i = 0; i < 15; i++) {
+      await Future<void>.delayed(pause);
+      final res = await _post(http.Request('POST', _api)..bodyFields = {'apikey': key, 'action': 'get_result', 'token': token});
+      final result = res['result'];
+      if (result == 'wait') continue;
+      if (result != 'found') return null;
+      final data = res['data'];
+      if (data is! List) return null;
+      // The most confident match first.
+      final hits = data.whereType<Map>().toList()..sort((a, b) => ((b['confidence'] as num?) ?? 0).compareTo((a['confidence'] as num?) ?? 0));
+      for (final h in hits) {
+        final tracks = h['tracks'];
+        if (tracks is! List) continue;
+        for (final t in tracks.whereType<List>()) {
+          if (t.isEmpty || '${t[0]}'.trim().isEmpty) continue;
+          return Song(
+            title: '${t[0]}'.trim(),
+            artist: t.length > 1 ? '${t[1]}'.trim() : '',
+            album: t.length > 2 ? '${t[2]}'.trim() : '',
+            source: SongSource.identified,
+          );
+        }
+      }
+      return null;
+    }
+    throw const RecognizeException('The recognition service took too long');
   }
 }
 

@@ -93,6 +93,7 @@ class AppState extends ChangeNotifier {
     this.sampler,
     this.formatProbe,
     this.artClient,
+    this.linkClient,
     SongRecognizer? recognizer,
     NowPlayingClient? nowPlaying,
     Random? random,
@@ -128,16 +129,31 @@ class AppState extends ChangeNotifier {
   Uri? albumArt;
   int _artSeq = 0;
 
+  /// Exact links to the song on Spotify, YouTube Music, YouTube and Apple Music (song.link).
+  final SongLinkClient? linkClient;
+
   Future<void> _findArt(Song s) async {
     final c = artClient;
     final seq = ++_artSeq;
     if (c == null) return;
-    final found = await c.find(s);
+    final match = await c.lookup(s);
     if (seq != _artSeq || _disposed || song != s) return;
-    if (found != albumArt) {
-      albumArt = found;
+    if (match?.cover != albumArt) {
+      albumArt = match?.cover;
       notifyListeners();
     }
+    // The same track on every service, so "Spotify" opens the song itself rather than a search.
+    final apple = match?.appleUrl, lc = linkClient;
+    if (apple == null || lc == null) return;
+    final links = await lc.links(apple);
+    if (seq != _artSeq || _disposed || song != s || links.isEmpty) return;
+    final withLinks = Song(title: s.title, artist: s.artist, album: s.album, links: {...links, ...s.links}, source: s.source);
+    song = withLinks;
+    if (_songLog.isNotEmpty && _songLog.first == s) {
+      _songLog = [withLinks, ..._songLog.skip(1)];
+      unawaited(store.setJson('skyband_songs', [for (final x in _songLog) {'t': x.title, 'a': x.artist, 'l': x.links, 'src': x.source.name}]));
+    }
+    notifyListeners();
   }
 
   /// Reads a stream's real channel layout (stereo or mono) once it plays.
@@ -959,10 +975,28 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Which service "What's this song?" uses: 'audiotag' (free up to 3 hours a month) or 'audd'.
+  String get recognitionService => store.getString('skyband_recognizer') ?? 'audiotag';
+
+  String recognitionKey(String service) =>
+      store.getString(service == 'audd' ? 'skyband_audd_token' : 'skyband_audiotag_key') ?? '';
+
+  /// Saves the key for [service] and makes it the one in use.
+  void setRecognition(String service, String key) {
+    unawaited(store.setString(service == 'audd' ? 'skyband_audd_token' : 'skyband_audiotag_key', key.trim()));
+    unawaited(store.setString('skyband_recognizer', service));
+    notifyListeners();
+  }
+
   SongRecognizer? get recognizer {
-    final t = recognitionToken;
-    if (t.isNotEmpty) return AuddRecognizer(t);
-    return _builtInRecognizer;
+    SongRecognizer? make(String svc) {
+      final k = recognitionKey(svc);
+      if (k.isEmpty) return null;
+      return svc == 'audd' ? AuddRecognizer(k) : AudioTagRecognizer(k);
+    }
+
+    final chosen = recognitionService;
+    return make(chosen) ?? make(chosen == 'audd' ? 'audiotag' : 'audd') ?? _builtInRecognizer;
   }
 
   bool get canIdentify => sampler != null && recognizer != null && current != null;
@@ -974,7 +1008,7 @@ class AppState extends ChangeNotifier {
     identifying = true;
     notifyListeners();
     try {
-      final audio = await smp.sample(c);
+      final audio = await smp.sample(c, seconds: rec.sampleSeconds);
       final found = await rec.identify(audio);
       if (_disposed || current != c) return;
       if (found == null) {

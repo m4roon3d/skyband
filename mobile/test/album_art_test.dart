@@ -18,8 +18,12 @@ http.Response itunes(List<Map<String, String>> results) => http.Response(
       headers: {'content-type': 'application/json'},
     );
 
-Map<String, String> hit(String artist, String track, [String id = '1']) =>
-    {'artistName': artist, 'trackName': track, 'artworkUrl100': 'https://is1-ssl.mzstatic.com/image/thumb/$id/source/100x100bb.jpg'};
+Map<String, String> hit(String artist, String track, [String id = '1']) => {
+      'artistName': artist,
+      'trackName': track,
+      'artworkUrl100': 'https://is1-ssl.mzstatic.com/image/thumb/$id/source/100x100bb.jpg',
+      'trackViewUrl': 'https://music.apple.com/in/album/x/$id?i=$id',
+    };
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -81,6 +85,53 @@ void main() {
     await s.playFrom(s.stations, s.stations[1]);
     expect(s.albumArt, isNull);
     sync.stop();
+    s.dispose();
+  });
+
+  test('song.link turns the Apple Music page into exact links for every service', () async {
+    final client = MockClient((req) async {
+      expect(req.url.host, 'api.song.link');
+      expect(req.url.queryParameters['url'], 'https://music.apple.com/in/album/x/g?i=g');
+      return http.Response(jsonEncode({
+        'pageUrl': 'https://song.link/i/123',
+        'linksByPlatform': {
+          'spotify': {'url': 'https://open.spotify.com/track/abc'},
+          'youtubeMusic': {'url': 'https://music.youtube.com/watch?v=xyz'},
+          'youtube': {'url': 'https://www.youtube.com/watch?v=xyz'},
+          'deezer': {'url': 'https://www.deezer.com/track/1'},
+        },
+      }), 200);
+    });
+    final l = await SongLinkClient(client: client).links('https://music.apple.com/in/album/x/g?i=g');
+    expect(l, {
+      'apple': 'https://music.apple.com/in/album/x/g?i=g',
+      'spotify': 'https://open.spotify.com/track/abc',
+      'ytmusic': 'https://music.youtube.com/watch?v=xyz',
+      'youtube': 'https://www.youtube.com/watch?v=xyz',
+      'songlink': 'https://song.link/i/123',
+    });
+  });
+
+  test('a matched song gets exact links in Now Playing and in Recent songs', () async {
+    final itunesClient = MockClient((req) async => itunes([hit('Geese', 'Taxes', 'g')]));
+    final odesli = MockClient((req) async => http.Response(jsonEncode({
+          'pageUrl': 'https://song.link/i/1',
+          'linksByPlatform': {'spotify': {'url': 'https://open.spotify.com/track/abc'}},
+        }), 200));
+    final player = FakePlayer();
+    final s = AppState(api: FakeApi(), player: player, store: await memoryStore(), artClient: AlbumArtClient(client: itunesClient), linkClient: SongLinkClient(client: odesli));
+    await s.init();
+    await s.playFrom(s.stations, s.stations.first);
+    player.status.add(PlayerStatus.playing);
+    player.title.add('Geese - Taxes');
+    for (var i = 0; i < 4; i++) {
+      await flush();
+    }
+    final links = songLinks(s.song!);
+    expect(links.first.url.toString(), 'https://open.spotify.com/track/abc');
+    expect(links.firstWhere((l) => l.id == 'apple').url.toString(), 'https://music.apple.com/in/album/x/g?i=g');
+    expect(links.last.id, 'songlink');
+    expect(s.songLog.first.links['spotify'], 'https://open.spotify.com/track/abc');
     s.dispose();
   });
 }

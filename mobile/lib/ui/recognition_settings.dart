@@ -3,7 +3,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'common.dart';
 
-/// Settings › Song recognition: the AudD API token behind "What's this song?".
+/// Settings › Song recognition: which service "What's this song?" uses, and its key.
 class RecognitionSettings extends StatefulWidget {
   const RecognitionSettings({super.key});
 
@@ -12,13 +12,21 @@ class RecognitionSettings extends StatefulWidget {
 }
 
 class _RecognitionSettingsState extends State<RecognitionSettings> {
+  late String _svc;
   late final TextEditingController _c;
   bool _show = false;
+
+  static const _info = {
+    'audiotag': ('AudioTag API key', 'https://user.audiotag.info/', 'Free up to 3 hours of audio a month, about 700 songs. Sign up, then copy the key from “API keys”.'),
+    'audd': ('AudD API token', 'https://dashboard.audd.io/', '300 free identifications, then paid.'),
+  };
 
   @override
   void initState() {
     super.initState();
-    _c = TextEditingController(text: AppScope.read(context).recognitionToken);
+    final app = AppScope.read(context);
+    _svc = app.recognitionService;
+    _c = TextEditingController(text: app.recognitionKey(_svc));
   }
 
   @override
@@ -31,8 +39,8 @@ class _RecognitionSettingsState extends State<RecognitionSettings> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final p = app.palette;
-    final own = app.recognitionToken.isNotEmpty;
-    final on = app.recognizer != null;
+    final rec = app.recognizer;
+    final (label, url, note) = _info[_svc]!;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Material(
@@ -42,23 +50,38 @@ class _RecognitionSettingsState extends State<RecognitionSettings> {
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Icon(Icons.manage_search_rounded, color: on ? p.accent2 : p.muted),
+              Icon(Icons.manage_search_rounded, color: rec != null ? p.accent2 : p.muted),
               const SizedBox(width: 12),
               Expanded(child: Text('What’s this song?', style: TextStyle(fontWeight: FontWeight.w600, color: p.text))),
               Text(
-                on ? (own ? 'On' : 'On (built in)') : 'Off',
+                rec == null ? 'Off' : 'On · ${rec.name}',
                 key: const Key('recognition-status'),
-                style: TextStyle(fontWeight: FontWeight.w800, color: on ? p.accent2 : p.muted),
+                style: TextStyle(fontWeight: FontWeight.w800, color: rec != null ? p.accent2 : p.muted),
               ),
             ]),
             const SizedBox(height: 6),
             Text(
-              'Many stations name their songs in the stream, and skyband shows those for free. For the rest, '
-              '“What’s this song?” sends about 10 seconds of the stream (not your microphone) to AudD. '
-              'It needs your own AudD API token.',
+              'Records a few seconds of the station’s own stream (not your microphone) and identifies it. '
+              'More reliable than Shazam, which has to hear the song through the phone.',
               style: TextStyle(fontSize: 12.5, height: 1.35, color: p.muted),
             ),
             const SizedBox(height: 10),
+            SegmentedButton<String>(
+              key: const Key('recognition-service'),
+              segments: const [
+                ButtonSegment(value: 'audiotag', label: Text('AudioTag (free)')),
+                ButtonSegment(value: 'audd', label: Text('AudD')),
+              ],
+              selected: {_svc},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) => setState(() {
+                _svc = v.first;
+                _c.text = AppScope.read(context).recognitionKey(_svc);
+              }),
+            ),
+            const SizedBox(height: 8),
+            Text(note, style: TextStyle(fontSize: 12, color: p.muted)),
+            const SizedBox(height: 8),
             TextField(
               key: const Key('recognition-token'),
               controller: _c,
@@ -66,7 +89,7 @@ class _RecognitionSettingsState extends State<RecognitionSettings> {
               autocorrect: false,
               enableSuggestions: false,
               decoration: InputDecoration(
-                labelText: 'AudD API token',
+                labelText: label,
                 isDense: true,
                 suffixIcon: IconButton(
                   tooltip: _show ? 'Hide' : 'Show',
@@ -78,24 +101,16 @@ class _RecognitionSettingsState extends State<RecognitionSettings> {
             const SizedBox(height: 8),
             Row(children: [
               TextButton(
-                onPressed: () => launchUrl(Uri.parse('https://dashboard.audd.io/'), mode: LaunchMode.externalApplication),
-                child: const Text('Get a token'),
+                onPressed: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
+                child: const Text('Get a key'),
               ),
               const Spacer(),
-              if (own)
-                TextButton(
-                  onPressed: () {
-                    _c.clear();
-                    AppScope.read(context).setRecognitionToken('');
-                  },
-                  child: const Text('Remove'),
-                ),
               FilledButton(
                 key: const Key('recognition-save'),
                 onPressed: () {
-                  AppScope.read(context).setRecognitionToken(_c.text);
+                  AppScope.read(context).setRecognition(_svc, _c.text);
                   FocusScope.of(context).unfocus();
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_c.text.trim().isEmpty ? 'Token removed' : 'Saved')));
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_c.text.trim().isEmpty ? 'Key removed' : 'Saved')));
                 },
                 child: const Text('Save'),
               ),
