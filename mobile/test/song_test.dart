@@ -27,6 +27,8 @@ class FakeRecognizer implements SongRecognizer {
   @override
   String get name => 'fake';
   @override
+  int get sampleSeconds => 10;
+  @override
   Future<Song?> identify(Uint8List audio) async {
     if (error != null) throw error!;
     return result;
