@@ -195,4 +195,68 @@ void main() {
       s.dispose();
     });
   });
+
+  group('AudioTag', () {
+    test('uploads the clip, waits for the result, takes the most confident match', () async {
+      final actions = <String>[];
+      var polls = 0;
+      final client = MockClient((req) async {
+        final body = req is http.MultipartRequest ? 'identify' : req.body;
+        if (req.headers['content-type']?.startsWith('multipart/form-data') == true) {
+          actions.add('identify');
+          return http.Response('{"success":true,"error":null,"token":"tok1","job_status":"wait"}', 200);
+        }
+        expect(body, contains('action=get_result'));
+        expect(body, contains('token=tok1'));
+        actions.add('get_result');
+        polls++;
+        if (polls < 2) return http.Response('{"success":true,"result":"wait"}', 200);
+        return http.Response(jsonEncode({
+          'success': true,
+          'result': 'found',
+          'data': [
+            {'tracks': [['Wrong', 'Someone', 'X', '2001']], 'confidence': 50, 'time': '0 - 15'},
+            {'tracks': [['Taxes', 'Geese', '3D Country', '2023']], 'confidence': 321, 'time': '0 - 15'},
+          ],
+        }), 200);
+      });
+      final r = AudioTagRecognizer('key', client: client, pause: Duration.zero);
+      expect(r.sampleSeconds, 15);
+      final s = await r.identify(Uint8List(1000));
+      expect(s!.display, 'Geese — Taxes');
+      expect(s.album, '3D Country');
+      expect(actions, ['identify', 'get_result', 'get_result']);
+    });
+
+    test('not found is null; errors are explained', () async {
+      final nf = MockClient((req) async => req.headers['content-type']?.startsWith('multipart') == true
+          ? http.Response('{"success":true,"token":"t"}', 200)
+          : http.Response('{"success":true,"result":"not found"}', 200));
+      expect(await AudioTagRecognizer('k', client: nf, pause: Duration.zero).identify(Uint8List(1)), isNull);
+      final bad = MockClient((_) async => http.Response('{"success":false,"error":"wrong apikey"}', 200));
+      await expectLater(AudioTagRecognizer('k', client: bad, pause: Duration.zero).identify(Uint8List(1)),
+          throwsA(isA<RecognizeException>().having((e) => e.message, 'm', contains('wrong apikey'))));
+    });
+
+    test('Settings: AudioTag is the default service; the other key is a fallback', () async {
+      final s = AppState(api: FakeApi(), player: FakePlayer(), store: await memoryStore(), sampler: FakeSampler());
+      await s.init();
+      expect(s.recognitionService, 'audiotag');
+      s.setRecognition('audiotag', ' at-key ');
+      expect(s.recognizer, isA<AudioTagRecognizer>());
+      s.setRecognition('audd', 'audd-key');
+      expect(s.recognizer, isA<AuddRecognizer>());
+      s.setRecognition('audd', '');
+      expect(s.recognizer, isA<AudioTagRecognizer>(), reason: 'falls back to the key that is set');
+      expect(s.buildBackup()['prefs'], isNot(contains('skyband_audiotag_key')));
+      s.dispose();
+    });
+  });
+
+  test('search text drops edits, versions and featured artists', () {
+    expect(searchText(Song.parse('Daft Punk feat. Pharrell - Get Lucky (Radio Edit)')), 'Daft Punk Get Lucky');
+    expect(searchText(Song.parse('Daft Punk, Pharrell Williams - Get Lucky [Official Video]')), 'Daft Punk Get Lucky');
+    expect(searchText(Song.parse('Queen - Bohemian Rhapsody - Remastered 2011')), 'Queen Bohemian Rhapsody');
+    expect(searchText(Song.parse('Just A Title')), 'Just A Title');
+  });
 }

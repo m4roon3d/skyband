@@ -5,12 +5,19 @@ import 'package:http/http.dart' as http;
 
 import 'song.dart';
 
+/// A song found on Apple Music: its cover and its page there.
+class TrackMatch {
+  const TrackMatch({this.cover, this.appleUrl});
+  final Uri? cover;
+  final String? appleUrl;
+}
+
 /// Album covers for the song on the air, from Apple's free iTunes Search (no key).
 /// A cover is only used when the result's artist and title really match: no cover beats a wrong one.
 class AlbumArtClient {
   AlbumArtClient({http.Client? client}) : _client = client ?? http.Client();
   final http.Client _client;
-  final _cache = <String, Uri?>{};
+  final _cache = <String, TrackMatch?>{};
 
   static String _clean(String x) => x
       .toLowerCase()
@@ -33,11 +40,14 @@ class AlbumArtClient {
   }
 
   /// A ~600 px cover, or null.
-  Future<Uri?> find(Song s) async {
+  Future<Uri?> find(Song s) async => (await lookup(s))?.cover;
+
+  /// The matching track on Apple Music (cover and link), or null.
+  Future<TrackMatch?> lookup(Song s) async {
     if (s.artist.isEmpty || s.title.isEmpty) return null;
     final key = s.display.toLowerCase();
     if (_cache.containsKey(key)) return _cache[key];
-    Uri? found;
+    TrackMatch? found;
     try {
       final q = Uri.https('itunes.apple.com', '/search', {'term': '${s.artist} ${s.title}', 'media': 'music', 'entity': 'song', 'limit': '8'});
       final r = await _client.get(q).timeout(const Duration(seconds: 8));
@@ -49,7 +59,11 @@ class AlbumArtClient {
             final art = x['artworkUrl100'];
             if (art is! String || !art.startsWith('https://')) continue;
             if (!matches(s, '${x['artistName'] ?? ''}', '${x['trackName'] ?? ''}')) continue;
-            found = Uri.parse(art.replaceFirst(RegExp(r'/\d+x\d+(bb)?\.(jpg|png)$'), '/600x600bb.jpg'));
+            final page = x['trackViewUrl'];
+            found = TrackMatch(
+              cover: Uri.parse(art.replaceFirst(RegExp(r'/\d+x\d+(bb)?\.(jpg|png)$'), '/600x600bb.jpg')),
+              appleUrl: page is String && page.startsWith('https://') ? page : null,
+            );
             break;
           }
         }
@@ -60,5 +74,41 @@ class AlbumArtClient {
     if (_cache.length > 200) _cache.clear();
     _cache[key] = found;
     return found;
+  }
+}
+
+/// Exact links to one track on every service, from song.link (Odesli; free, no key), given its Apple Music page.
+class SongLinkClient {
+  SongLinkClient({http.Client? client}) : _client = client ?? http.Client();
+  final http.Client _client;
+  final _cache = <String, Map<String, String>>{};
+
+  static const _platforms = {'spotify': 'spotify', 'youtubeMusic': 'ytmusic', 'youtube': 'youtube', 'appleMusic': 'apple'};
+
+  /// skyband link ids (spotify, ytmusic, youtube, apple, songlink) to URLs. Empty when unavailable.
+  Future<Map<String, String>> links(String appleUrl) async {
+    final hit = _cache[appleUrl];
+    if (hit != null) return hit;
+    final out = <String, String>{'apple': appleUrl};
+    try {
+      final q = Uri.https('api.song.link', '/v1-alpha.1/links', {'url': appleUrl, 'userCountry': 'IN'});
+      final r = await _client.get(q).timeout(const Duration(seconds: 8));
+      if (r.statusCode == 200) {
+        final j = jsonDecode(utf8.decode(r.bodyBytes));
+        if (j is Map) {
+          final by = j['linksByPlatform'];
+          if (by is Map) {
+            _platforms.forEach((platform, id) {
+              final e = by[platform];
+              if (e is Map && e['url'] is String && (e['url'] as String).startsWith('https://')) out[id] = e['url'] as String;
+            });
+          }
+          if (j['pageUrl'] is String && (j['pageUrl'] as String).startsWith('https://')) out['songlink'] = j['pageUrl'] as String;
+        }
+      }
+    } catch (_) {/* the Apple link and searches still work */}
+    if (_cache.length > 200) _cache.clear();
+    _cache[appleUrl] = out;
+    return out;
   }
 }

@@ -61,6 +61,7 @@ Future<void> main() async {
     sampler: StreamSampler(),
     formatProbe: StreamProbe(),
     artClient: AlbumArtClient(),
+    linkClient: SongLinkClient(),
     // A token can be built in at release time (GitHub secret AUDD_API_TOKEN) or set in Settings.
     recognizer: _auddToken.isEmpty ? null : AuddRecognizer(_auddToken),
   );
