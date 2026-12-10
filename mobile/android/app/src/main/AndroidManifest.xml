@@ -49,6 +49,11 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON"/>
             </intent-filter>
         </receiver>
+        <!-- Android Auto: skyband is a media app (browse, search, Now Playing). -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc"/>
+
         <!-- Home-screen widget -->
         <receiver
             android:name=".SkybandWidgetProvider"

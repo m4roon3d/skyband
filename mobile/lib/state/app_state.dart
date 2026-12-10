@@ -12,6 +12,7 @@ import '../models/station.dart';
 import '../services/album_art.dart';
 import '../services/ambient.dart';
 import '../services/device.dart';
+import '../services/media_session.dart';
 import '../services/error_log.dart';
 import '../services/recommend.dart';
 import '../services/song.dart';
@@ -82,7 +83,7 @@ class StationStat {
 }
 
 /// Everything the UI shows lives here. Plain ChangeNotifier, no extra state package.
-class AppState extends ChangeNotifier {
+class AppState extends ChangeNotifier implements CarLibrary {
   AppState({
     required this.api,
     required this.player,
@@ -1082,6 +1083,84 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       return const [];
     }
+  }
+
+  // ---------------------------------------------------------------- Android Auto
+  List<Station> _carSearchResults = const [];
+
+  @override
+  Station? get carLast => current ?? store.lastStation;
+
+  @override
+  Future<List<CarFolder>> carFolders() async => [
+        if (favorites.isNotEmpty) const CarFolder('saved', 'Saved'),
+        if (recent.isNotEmpty) const CarFolder('recent', 'Recently played'),
+        if (canSuggest) const CarFolder('foryou', 'For you'),
+        const CarFolder('featured', 'Featured'),
+        CarFolder('nearby', 'Around ${place.city}'),
+      ];
+
+  @override
+  Future<List<Station>> carStations(String folder) async {
+    switch (folder) {
+      case 'saved':
+        return favorites;
+      case 'recent':
+        return recent;
+      case 'foryou':
+        await loadSuggestions();
+        return [for (final x in suggestions) x.station];
+      case 'featured':
+        return featured;
+      case 'nearby':
+        if (stations.isEmpty) await loadStations();
+        return visibleStations;
+      case 'search':
+        return _carSearchResults;
+    }
+    return const [];
+  }
+
+  @override
+  Future<void> carPlay(String folder, String stationId) async {
+    final list = await carStations(folder);
+    final hit = list.where((s) => s.id == stationId).firstOrNull ??
+        [...favorites, ...recent, ...featured, ...stations].where((s) => s.id == stationId).firstOrNull;
+    if (hit == null) return;
+    await playFrom(list.contains(hit) ? list : [hit], hit);
+  }
+
+  /// Your own stations first (saved, recent, nearby), then the directory.
+  @override
+  Future<List<Station>> carSearch(String query) async {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    final mine = [...favorites, ...recent, ...stations, ...featured].where((s) => s.name.toLowerCase().contains(q) || s.tags.toLowerCase().contains(q));
+    List<Station> found = const [];
+    try {
+      found = await api.search(query.trim());
+    } catch (_) {}
+    final out = <Station>[];
+    for (final s in [...mine, ...found]) {
+      if (!out.contains(s)) out.add(s);
+      if (out.length >= 30) break;
+    }
+    _carSearchResults = out;
+    return out;
+  }
+
+  @override
+  Future<void> carPlaySearch(String query) async {
+    if (query.trim().isEmpty) {
+      await handleRemote('play');
+      return;
+    }
+    final list = await carSearch(query);
+    if (list.isEmpty) {
+      _toast('No station found for “$query”');
+      return;
+    }
+    await playFrom(list, list.first);
   }
 
   /// Shazam can identify a song on the radio for free: it hears audio from other apps on Android.

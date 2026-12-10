@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
 
+import '../models/station.dart';
 import 'player.dart';
 
 /// What the lock screen, notification and car/Bluetooth displays show.
@@ -27,6 +28,27 @@ class SessionInfo {
   String get key => '$id|$title|$artist|$album|${status.name}|$favorite|$artUri';
 }
 
+/// A folder on the car screen.
+class CarFolder {
+  const CarFolder(this.id, this.title);
+  final String id;
+  final String title;
+}
+
+/// What Android Auto can browse, search and play: skyband's own lists (AppState in the app).
+abstract class CarLibrary {
+  Future<List<CarFolder>> carFolders();
+  Future<List<Station>> carStations(String folder);
+  Future<void> carPlay(String folder, String stationId);
+  Future<List<Station>> carSearch(String query);
+
+  /// Voice: "Play … on skyband". An empty query resumes the last station.
+  Future<void> carPlaySearch(String query);
+
+  /// For the car's "continue listening" on start.
+  Station? get carLast;
+}
+
 /// Receives the now-playing picture. [SkybandAudioHandler] in the app, a fake in tests.
 abstract class SessionSink {
   void publish(SessionInfo? info);
@@ -41,6 +63,9 @@ class SkybandAudioHandler extends BaseAudioHandler implements SessionSink {
 
   /// Set once AppState exists.
   Future<void> Function(String command)? onCommand;
+
+  /// Station lists for Android Auto (set once AppState exists).
+  CarLibrary? car;
 
   Future<void> _send(String c) async => onCommand?.call(c);
 
@@ -106,6 +131,56 @@ class SkybandAudioHandler extends BaseAudioHandler implements SessionSink {
   @override
   Future<dynamic> customAction(String name, [Map<String, dynamic>? extras]) async {
     if (name == 'favorite') await _send('favorite');
+  }
+
+  // ---------------------------------------------------------------- Android Auto
+  /// The car's settings for skyband's browse tree: lists, with search.
+  static const rootExtras = <String, dynamic>{
+    'android.media.browse.SEARCH_SUPPORTED': true,
+    AndroidContentStyle.supportedKey: true,
+    AndroidContentStyle.browsableHintKey: AndroidContentStyle.listItemHintValue,
+    AndroidContentStyle.playableHintKey: AndroidContentStyle.listItemHintValue,
+  };
+
+  static MediaItem folderItem(CarFolder f) => MediaItem(id: f.id, title: f.title, playable: false);
+
+  /// "folder/stationId", so playing from a list queues that list.
+  static MediaItem stationItem(String folder, Station s) => MediaItem(
+        id: '$folder/${s.id}',
+        title: s.name,
+        artist: s.place.isEmpty ? null : s.place,
+        artUri: s.favicon.startsWith('https://') ? Uri.tryParse(s.favicon) : null,
+        playable: true,
+        isLive: true,
+      );
+
+  @override
+  Future<List<MediaItem>> getChildren(String parentMediaId, [Map<String, dynamic>? options]) async {
+    final c = car;
+    if (c == null) return const [];
+    if (parentMediaId == AudioService.recentRootId) {
+      final last = c.carLast;
+      return last == null ? const [] : [stationItem('recent', last)];
+    }
+    if (parentMediaId == AudioService.browsableRootId) return [for (final f in await c.carFolders()) folderItem(f)];
+    return [for (final s in (await c.carStations(parentMediaId)).take(80)) stationItem(parentMediaId, s)];
+  }
+
+  @override
+  Future<void> playFromMediaId(String mediaId, [Map<String, dynamic>? extras]) async {
+    final i = mediaId.indexOf('/');
+    if (i <= 0) return;
+    await car?.carPlay(mediaId.substring(0, i), mediaId.substring(i + 1));
+  }
+
+  @override
+  Future<void> playFromSearch(String query, [Map<String, dynamic>? extras]) async => car?.carPlaySearch(query);
+
+  @override
+  Future<List<MediaItem>> search(String query, [Map<String, dynamic>? extras]) async {
+    final c = car;
+    if (c == null) return const [];
+    return [for (final s in await c.carSearch(query)) stationItem('search', s)];
   }
 
   /// Swiping skyband away from recents while paused ends the session cleanly.
