@@ -47,6 +47,7 @@ Future<void> main() async {
       androidNotificationIcon: 'drawable/ic_stat_skyband',
       androidNotificationOngoing: true,
       androidStopForegroundOnPause: true,
+      androidBrowsableRootExtras: SkybandAudioHandler.rootExtras,
     ),
   );
   final device = MethodChannelDeviceBridge();
@@ -66,6 +67,7 @@ Future<void> main() async {
     recognizer: _auddToken.isEmpty ? null : AuddRecognizer(_auddToken),
   );
   handler.onCommand = state.handleRemote;
+  handler.car = state;
   state.sessionReport = () {
     final s = handler.playbackState.value;
     return {
