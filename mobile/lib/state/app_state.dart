@@ -9,6 +9,7 @@ import '../geo/astro.dart';
 import '../geo/projection.dart';
 import '../models/place.dart';
 import '../models/station.dart';
+import '../services/agent.dart';
 import '../services/album_art.dart';
 import '../services/ambient.dart';
 import '../services/device.dart';
@@ -96,13 +97,15 @@ class AppState extends ChangeNotifier implements CarLibrary {
     this.artClient,
     this.linkClient,
     SongRecognizer? recognizer,
+    AiModel? ai,
     NowPlayingClient? nowPlaying,
     Random? random,
     DateTime Function()? clock,
   })  : _random = random ?? Random(),
         _now = clock ?? DateTime.now,
         _nowPlaying = nowPlaying,
-        _builtInRecognizer = recognizer {
+        _builtInRecognizer = recognizer,
+        _aiOverride = ai {
     _subs.add(player.statusStream.listen(_onStatus));
     _subs.add(player.titleStream.listen(_onStreamTitle));
     _subs.add(player.indexStream.listen(_onIndex));
@@ -408,6 +411,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     if (!_ready.isCompleted) _ready.complete();
     final a = store.getInt('skyband_alarm');
     if (a != null) _armAlarm(DateTime.fromMillisecondsSinceEpoch(a));
+    _announceDigest();
     notifyListeners();
     await loadStations();
   }
@@ -429,6 +433,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     _loadPassport();
     _loadStats();
     _loadSongs();
+    _loadAgent();
   }
 
   // ---------------------------------------------------------------- station list
@@ -692,6 +697,9 @@ class AppState extends ChangeNotifier implements CarLibrary {
     final start = max(0, i - 40);
     queue = base.sublist(start, min(base.length, start + 100));
     current = s;
+    moodQueue = null;
+    _playStartedAt = null;
+    _resetCaptions();
     status = PlayerStatus.loading;
     nowPlayingText = null;
     song = null;
@@ -720,7 +728,10 @@ class AppState extends ChangeNotifier implements CarLibrary {
     }
   }
 
-  Future<void> next() => player.next();
+  Future<void> next() {
+    _noteSkip();
+    return player.next();
+  }
   Future<void> previous() => player.previous();
 
   // ---------------------------------------------------------------- lock screen, headset, widget
@@ -785,6 +796,8 @@ class AppState extends ChangeNotifier implements CarLibrary {
     final s = queue[i];
     if (s == current) return;
     current = s;
+    _playStartedAt = null;
+    _resetCaptions();
     nowPlayingText = null;
     song = null;
     albumArt = null;
@@ -815,6 +828,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     } else if (s == PlayerStatus.error && c != null) {
       _heard ? _reconnect(c) : _fail(c, 'offline');
     } else if (s == PlayerStatus.playing && c != null) {
+      if (!_heard) _playStartedAt = now();
       _heard = true;
       _reconnects = 0;
       failed.remove(c.id);
@@ -879,6 +893,18 @@ class AppState extends ChangeNotifier implements CarLibrary {
 
   void _fail(Station s, String why) {
     if (current != s) return;
+    // A saved station that won't start: look for a working copy of it before giving up.
+    if (isFavorite(s) && !s.isFeatured && _repairTried.add(s.id)) {
+      failed.add(s.id);
+      verified.remove(s.id);
+      unawaited(_repair(s, why));
+      return;
+    }
+    _giveUp(s, why);
+  }
+
+  void _giveUp(Station s, String why) {
+    if (current != s) return;
     failed.add(s.id);
     verified.remove(s.id);
     final i = queue.indexOf(s);
@@ -919,6 +945,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     song = s;
     nowPlayingText = s?.display;
     if (s != null && (_songLog.isEmpty || _songLog.first != s)) {
+      _logHeard(s);
       _songLog = [s, ..._songLog.where((x) => x != s)].take(100).toList();
       unawaited(store.setJson('skyband_songs', [for (final x in _songLog) {'t': x.title, 'a': x.artist, 'l': x.links, 'src': x.source.name}]));
     }
@@ -1025,6 +1052,294 @@ class AppState extends ChangeNotifier implements CarLibrary {
     } finally {
       identifying = false;
       if (!_disposed) notifyListeners();
+    }
+  }
+
+  // ---------------------------------------------------------------- AI agent
+  /// Set in tests; otherwise the model comes from the keys in Settings › AI agent.
+  final AiModel? _aiOverride;
+
+  static const claudeKeyPref = 'skyband_claude_key';
+  static const geminiKeyPref = 'skyband_gemini_key';
+
+  String get claudeKey => store.getString(claudeKeyPref) ?? '';
+  String get geminiKey => store.getString(geminiKeyPref) ?? '';
+
+  void setAgentKeys({required String claude, required String gemini}) {
+    unawaited(store.setString(claudeKeyPref, claude.trim()));
+    unawaited(store.setString(geminiKeyPref, gemini.trim()));
+    notifyListeners();
+  }
+
+  /// The model for text jobs (mood plans, digest notes, "same station?"): Claude if its key is set, else Gemini.
+  AiModel? get textModel {
+    final o = _aiOverride;
+    if (o != null) return o;
+    if (claudeKey.isNotEmpty) return ClaudeModel(claudeKey);
+    if (geminiKey.isNotEmpty) return GeminiModel(geminiKey);
+    return null;
+  }
+
+  /// The model that listens, for talk-radio captions (Gemini only).
+  AiModel? get audioModel {
+    final o = _aiOverride;
+    if (o != null) return o.hearsAudio ? o : null;
+    return geminiKey.isEmpty ? null : GeminiModel(geminiKey);
+  }
+
+  bool get agentOn => textModel != null;
+
+  /// Stations you skipped within a minute of them starting. Mood queues leave them out.
+  Set<String> skipped = {};
+  DateTime? _playStartedAt;
+
+  void _noteSkip() {
+    final c = current, at = _playStartedAt;
+    if (c == null || at == null || !isPlaying) return;
+    if (now().difference(at) > const Duration(seconds: 60)) return;
+    skipped = {...skipped.where((id) => id != c.id), c.id};
+    if (skipped.length > 300) skipped = skipped.skip(skipped.length - 300).toSet();
+    unawaited(store.setJson('skyband_skipped', skipped.toList()));
+  }
+
+  void _loadAgent() {
+    final sk = store.getJson('skyband_skipped');
+    skipped = {if (sk is List) for (final x in sk) '$x'};
+    final raw = store.getJson('skyband_heard');
+    heard = [if (raw is List) for (final j in raw) ?HeardSong.fromJson(j)];
+  }
+
+  // ----- 1. ask for a mood
+  bool moodBusy = false;
+
+  /// The label of the queue a mood request started (shown on the map and in Now Playing).
+  String? moodQueue;
+
+  /// "calm instrumental for a rainy drive" → tags, languages and countries → a short queue, started.
+  /// Works without a key too, from known words only. False when nothing matched.
+  Future<bool> askMood(String request) async {
+    final text = request.trim();
+    if (text.isEmpty || moodBusy) return false;
+    moodBusy = true;
+    notifyListeners();
+    try {
+      var plan = MoodPlan.guess(text);
+      final m = textModel;
+      if (m != null) {
+        try {
+          final j = extractJson(await m.ask(MoodPlan.system, text, maxTokens: 300));
+          if (j != null) {
+            final p = MoodPlan.fromJson(j, fallbackLabel: plan.label);
+            if (!p.isEmpty) plan = p;
+          }
+        } on AgentException catch (e) {
+          _toast('${e.message}. Using a simple match instead.');
+        } catch (_) {/* the word match below still works */}
+      }
+      if (plan.isEmpty) {
+        _toast('Couldn’t turn “$text” into a mood. Try a genre, language or feeling.');
+        return false;
+      }
+      List<Station> found;
+      try {
+        found = await api.searchMany(plan.queries());
+      } catch (_) {
+        _toast('Couldn’t reach the station directory');
+        return false;
+      }
+      final picks = rankForMood(plan, found, skipped: skipped, failed: failed);
+      if (_disposed) return false;
+      if (picks.isEmpty) {
+        _toast('No stations matched “$text”');
+        return false;
+      }
+      stopTour(silent: true);
+      final label = plan.label.isEmpty ? text : plan.label;
+      _toast('$label · ${picks.length} ${picks.length == 1 ? 'station' : 'stations'} queued');
+      await playFrom(picks, picks.first);
+      moodQueue = label;
+      return true;
+    } finally {
+      moodBusy = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  // ----- 2. remember what you heard
+  /// Every song heard, newest first, for 60 days (kept on this phone and in backups).
+  List<HeardSong> heard = [];
+
+  void _logHeard(Song s) {
+    final c = current;
+    final t = now();
+    final last = heard.firstOrNull;
+    if (last != null && last.display.toLowerCase() == s.display.toLowerCase() && t.difference(last.at) < const Duration(minutes: 20)) return;
+    final cutoff = t.subtract(const Duration(days: 60));
+    heard = [
+      HeardSong(title: s.title, artist: s.artist, at: t, station: c?.name ?? '', country: c?.country ?? '', tags: c?.tags ?? ''),
+      ...heard.where((h) => h.at.isAfter(cutoff)),
+    ].take(3000).toList();
+    unawaited(store.setJson('skyband_heard', [for (final h in heard) h.toJson()]));
+  }
+
+  WeeklyDigest get digest => WeeklyDigest.of(heard, now());
+
+  /// A model's one-line description of the week, cached per week.
+  String? get digestNote {
+    final j = store.getJson('skyband_digest_note');
+    return j is Map && j['week'] == weekKey(now()) && j['text'] is String ? j['text'] as String : null;
+  }
+
+  bool digestBusy = false;
+
+  Future<void> describeWeek() async {
+    final d = digest, m = textModel;
+    if (d.isEmpty || m == null || digestBusy) return;
+    digestBusy = true;
+    notifyListeners();
+    try {
+      final text = (await m.ask(WeeklyDigest.system, d.prompt, maxTokens: 120)).replaceAll(RegExp(r'\s+'), ' ').trim();
+      if (text.isNotEmpty) await store.setJson('skyband_digest_note', {'week': weekKey(now()), 'text': text});
+    } on AgentException catch (e) {
+      _toast(e.message);
+    } catch (_) {
+      _toast('Couldn’t describe the week');
+    } finally {
+      digestBusy = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// True when last week's digest is new (a new week started since it was last seen).
+  bool get digestReady => digest.tracks.length >= 3 && store.getString('skyband_digest_seen') != weekKey(now());
+
+  void markDigestSeen() {
+    unawaited(store.setString('skyband_digest_seen', weekKey(now())));
+    notifyListeners();
+  }
+
+  void _announceDigest() {
+    if (digestReady && store.getString('skyband_digest_told') != weekKey(now())) {
+      unawaited(store.setString('skyband_digest_told', weekKey(now())));
+      _toast('Your weekly listening digest is ready in Library');
+    }
+  }
+
+  // ----- 3. fix dead stations
+  final Set<String> _repairTried = {};
+
+  /// Stations swapped in for dead saved ones this session (old id → new station), for the message.
+  final Map<String, Station> repaired = {};
+
+  Future<void> _repair(Station dead, String why) async {
+    _toast('${dead.name} didn’t start ($why). Looking for a working stream…');
+    notifyListeners();
+    Station? fix;
+    try {
+      final found = <Station>[
+        ...await api.search(dead.name),
+        if (dead.countryCode.isNotEmpty)
+          ...await api.searchMany([
+            {'name': dead.name, 'countrycode': dead.countryCode, 'limit': '40'},
+          ]),
+      ];
+      final c = findReplacements(dead, found, exclude: failed);
+      fix = c.same.firstOrNull;
+      final m = textModel;
+      if (fix == null && c.maybe.isNotEmpty && m != null) {
+        try {
+          fix = pickMatch(await m.ask(sameStationSystem, sameStationPrompt(dead, c.maybe), maxTokens: 60), c.maybe);
+        } catch (_) {/* no model answer: no swap */}
+      }
+    } catch (_) {
+      fix = null;
+    }
+    if (_disposed || current != dead) return;
+    if (fix == null) {
+      _giveUp(dead, why);
+      return;
+    }
+    final r = fix;
+    _repairTried.add(r.id);
+    repaired[dead.id] = r;
+    favorites = [for (final f in favorites) f == dead ? r : f];
+    unawaited(store.setFavorites(favorites));
+    final q = [for (final s in queue) s == dead ? r : s];
+    _toast('Fixed “${dead.name}”: found a working stream and updated your saved station');
+    await playFrom(q.contains(r) ? q : [r], r);
+  }
+
+  // ----- 4. translate talk radio
+  /// Captions on: every ~15 s a sample of the stream goes to Gemini, which transcribes and translates speech.
+  bool translating = false;
+
+  /// Newest first, at most 4.
+  List<Caption> captions = [];
+  bool captionMusic = false;
+  bool captionBusy = false;
+  int _captionSeq = 0;
+
+  bool get canTranslate => sampler != null && audioModel != null;
+
+  void _resetCaptions() {
+    captions = [];
+    captionMusic = false;
+  }
+
+  void setTranslate(bool on) {
+    if (on == translating) return;
+    final c = current;
+    if (on && (c == null || !canTranslate)) return;
+    if (on && audioMime(c!) == null) {
+      _toast('This station’s stream type (HLS) can’t be captioned yet');
+      return;
+    }
+    translating = on;
+    _resetCaptions();
+    final seq = ++_captionSeq;
+    if (on) unawaited(_captionLoop(seq));
+    notifyListeners();
+  }
+
+  Future<void> _captionLoop(int seq) async {
+    var errors = 0;
+    bool live() => !_disposed && translating && seq == _captionSeq;
+    while (live()) {
+      final s = current, smp = sampler, m = audioModel;
+      if (s == null || smp == null || m == null) break;
+      if (!isPlaying) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        continue;
+      }
+      final mime = audioMime(s);
+      if (mime == null) {
+        await Future<void>.delayed(const Duration(seconds: 3));
+        continue;
+      }
+      captionBusy = true;
+      notifyListeners();
+      try {
+        final audio = await smp.sample(s, seconds: 15);
+        final cap = parseCaption(await m.listen(audio, mime, captionPrompt));
+        if (!live() || current != s) continue;
+        errors = 0;
+        if (cap != null) {
+          captionMusic = cap.music;
+          if (!cap.music) captions = [cap, ...captions].take(4).toList();
+        }
+      } catch (e) {
+        if (!live()) break;
+        errors++;
+        if (errors >= 2) {
+          translating = false;
+          _toast(e is AgentException ? 'Captions stopped: ${e.message}' : e is RecognizeException ? 'Captions stopped: ${e.message}' : 'Captions stopped: couldn’t sample the stream');
+          break;
+        }
+        await Future<void>.delayed(const Duration(seconds: 3));
+      } finally {
+        captionBusy = false;
+        if (!_disposed) notifyListeners();
+      }
     }
   }
 
@@ -1157,6 +1472,8 @@ class AppState extends ChangeNotifier implements CarLibrary {
     }
     final list = await carSearch(query);
     if (list.isEmpty) {
+      // "Play calm instrumental for a rainy drive": no station is called that, so treat it as a mood.
+      if (await askMood(query)) return;
       _toast('No station found for “$query”');
       return;
     }
@@ -1518,6 +1835,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
   @override
   void dispose() {
     _disposed = true;
+    _captionSeq++;
     for (final t in [_stallTimer, _sleepTimer, _tourTimer, _statsTimer, _npTimer, _alarmTimer, _watchdog]) {
       t?.cancel();
     }

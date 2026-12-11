@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import 'common.dart';
 import 'globe.dart';
 import 'theme.dart';
+import 'agent.dart';
 import 'backup.dart';
 import 'lock_screen_status.dart';
 import 'recognition_settings.dart';
@@ -109,6 +110,8 @@ class AppearanceScreen extends StatelessWidget {
         const LockScreenStatus(),
         label('Song recognition'),
         const RecognitionSettings(),
+        label('AI agent'),
+        const AgentSettings(),
         label('Home screen widget'),
         const WidgetSettings(),
         label('Your data'),

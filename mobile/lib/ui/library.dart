@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
+import 'agent.dart';
 import 'appearance.dart';
 import 'backup.dart';
 import 'common.dart';
@@ -44,6 +45,7 @@ class LibraryScreen extends StatelessWidget {
             ),
             const SliverToBoxAdapter(child: _PassportCard()),
             const SliverToBoxAdapter(child: _StatsRow()),
+            const SliverToBoxAdapter(child: DigestCard()),
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
