@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../services/ambient.dart';
 import '../services/player.dart';
+import 'agent.dart';
 import 'common.dart';
 import 'for_you.dart';
 import 'song_panel.dart';
@@ -40,7 +41,7 @@ class NowPlayingScreen extends StatelessWidget {
             Row(children: [
               IconButton(tooltip: 'Close', onPressed: () => Navigator.of(context).pop(), icon: Icon(Icons.keyboard_arrow_down, color: p.text, size: 30)),
               Expanded(
-                child: Text(app.tourActive ? 'World Tour · ${app.place.city}' : 'Now playing',
+                child: Text(app.tourActive ? 'World Tour · ${app.place.city}' : app.moodQueue != null ? 'Mood · ${app.moodQueue}' : 'Now playing',
                     textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: p.muted, fontWeight: FontWeight.w600)),
               ),
               IconButton(
@@ -151,6 +152,7 @@ class NowPlayingScreen extends StatelessWidget {
               ),
             ]),
             const SongPanel(),
+            const CaptionsPanel(),
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.fromLTRB(14, 12, 6, 6),

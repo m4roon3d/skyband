@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/catalogue.dart';
+import 'agent.dart';
 import 'common.dart';
 import 'for_you.dart';
 import 'lists.dart';
@@ -123,6 +124,7 @@ class DiscoverScreen extends StatelessWidget {
           ),
           const SectionTitle('Mood radio'),
           const Padding(padding: EdgeInsets.symmetric(horizontal: 16), child: MoodGrid()),
+          const MoodAskCard(),
           const SectionTitle('Quick hop'),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
