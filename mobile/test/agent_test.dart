@@ -153,7 +153,7 @@ void main() {
             {
               'content': {
                 'parts': [
-                  {'text': 'thinking…', 'thought': true},
+                  {'text': 'thinking', 'thought': true},
                   {'text': '{"speech":true,"language":"Persian","english":"Good morning"}'},
                 ],
               },
@@ -269,7 +269,7 @@ void main() {
       api.directory = [tagged('t1', 'Tamil Retro FM', tags: 'retro', language: 'tamil'), tagged('x', 'News', tags: 'news')];
       expect(await s.askMood('upbeat tamil retro for the drive'), isTrue);
       expect(ai.asked.single, 'upbeat tamil retro for the drive');
-      expect(api.searches, contains({'tag': 'retro', 'language': 'tamil', 'limit': '60'}));
+      expect(api.searches, anyElement(equals({'tag': 'retro', 'language': 'tamil', 'limit': '60'})));
       expect(s.queue.map((x) => x.id), ['t1']);
       expect(s.current!.id, 't1');
       expect(s.moodQueue, 'Tamil retro');
