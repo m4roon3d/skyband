@@ -351,6 +351,9 @@ List<Station> rankForMood(MoodPlan plan, List<Station> found, {Set<String> skipp
       if (tags.contains(t)) score += 3;
     }
     if (plan.languages.any((l) => lang.contains(l) || tags.contains(l))) score += 3;
+    // A country alone only counts when the request named nothing else ("something from Cuba").
+    final onlyPlace = plan.tags.isEmpty && plan.languages.isEmpty;
+    if (score <= 0 && !onlyPlace) continue;
     if (plan.countries.contains(s.countryCode.toUpperCase())) score += 1.5;
     if (score <= 0) continue;
     score += s.reliability / 25 + log(1 + s.clicks) / 4;

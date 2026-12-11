@@ -351,9 +351,12 @@ class _AgentSettingsState extends State<AgentSettings> {
             TextField(key: const Key('agent-gemini-key'), controller: _gemini, obscureText: !_show, autocorrect: false, enableSuggestions: false, decoration: deco('Gemini API key (Flash, for captions)')),
             const SizedBox(height: 8),
             Row(children: [
-              TextButton(onPressed: () => launchUrl(Uri.parse('https://console.anthropic.com/settings/keys'), mode: LaunchMode.externalApplication), child: const Text('Claude key')),
-              TextButton(onPressed: () => launchUrl(Uri.parse('https://aistudio.google.com/apikey'), mode: LaunchMode.externalApplication), child: const Text('Gemini key')),
-              const Spacer(),
+              Expanded(
+                child: Wrap(children: [
+                  TextButton(onPressed: () => launchUrl(Uri.parse('https://console.anthropic.com/settings/keys'), mode: LaunchMode.externalApplication), child: const Text('Get Claude key')),
+                  TextButton(onPressed: () => launchUrl(Uri.parse('https://aistudio.google.com/apikey'), mode: LaunchMode.externalApplication), child: const Text('Get Gemini key')),
+                ]),
+              ),
               FilledButton(
                 key: const Key('agent-save'),
                 onPressed: () {
