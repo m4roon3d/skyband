@@ -50,19 +50,21 @@ class _RecognitionSettingsState extends State<RecognitionSettings> {
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Icon(Icons.manage_search_rounded, color: rec != null ? p.accent2 : p.muted),
+              Icon(Icons.manage_search_rounded, color: rec != null || app.identifyWithAi ? p.accent2 : p.muted),
               const SizedBox(width: 12),
               Expanded(child: Text('What’s this song?', style: TextStyle(fontWeight: FontWeight.w600, color: p.text))),
               Text(
-                rec == null ? 'Off' : 'On · ${rec.name}',
+                rec != null ? 'On · ${rec.name}${app.identifyWithAi ? ' + AI' : ''}' : (app.identifyWithAi ? 'On · AI' : 'Off'),
                 key: const Key('recognition-status'),
-                style: TextStyle(fontWeight: FontWeight.w800, color: rec != null ? p.accent2 : p.muted),
+                style: TextStyle(fontWeight: FontWeight.w800, color: rec != null || app.identifyWithAi ? p.accent2 : p.muted),
               ),
             ]),
             const SizedBox(height: 6),
             Text(
               'Records a few seconds of the station’s own stream (not your microphone) and identifies it. '
-              'More reliable than Shazam, which has to hear the song through the phone.',
+              'More reliable than Shazam, which has to hear the song through the phone. With a Gemini key '
+              '(Settings › AI agent) the AI also listens: it names songs these services miss and checks its answer '
+              'on Apple Music and Deezer. A key here is optional.',
               style: TextStyle(fontSize: 12.5, height: 1.35, color: p.muted),
             ),
             const SizedBox(height: 10),
