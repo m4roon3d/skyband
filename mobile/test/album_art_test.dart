@@ -108,6 +108,7 @@ void main() {
       'spotify': 'https://open.spotify.com/track/abc',
       'ytmusic': 'https://music.youtube.com/watch?v=xyz',
       'youtube': 'https://www.youtube.com/watch?v=xyz',
+      'deezer': 'https://www.deezer.com/track/1',
       'songlink': 'https://song.link/i/123',
     });
   });

@@ -8,7 +8,16 @@ import '../models/station.dart';
 
 /// A song on the air: from the stream's own title, a station's open feed, or recognition.
 class Song {
-  const Song({required this.title, this.artist = '', this.album = '', this.links = const {}, this.source = SongSource.stream});
+  const Song({
+    required this.title,
+    this.artist = '',
+    this.album = '',
+    this.links = const {},
+    this.source = SongSource.stream,
+    this.query = '',
+    this.note = '',
+    this.onCatalogue,
+  });
 
   final String title;
   final String artist;
@@ -17,6 +26,49 @@ class Song {
   /// Direct links a recognizer returned (service → URL), used ahead of search links.
   final Map<String, String> links;
   final SongSource source;
+
+  /// Better search text from the AI (proper spelling, no station branding). Empty: built from artist and title.
+  final String query;
+
+  /// A line of the lyrics the AI heard, shown with a best guess.
+  final String note;
+
+  /// True: found on Apple Music or Deezer. False: looked for and not found anywhere. Null: not checked.
+  final bool? onCatalogue;
+
+  Song copyWith({String? title, String? artist, Map<String, String>? links, SongSource? source, String? query, String? note, bool? onCatalogue}) => Song(
+        title: title ?? this.title,
+        artist: artist ?? this.artist,
+        album: album,
+        links: links ?? this.links,
+        source: source ?? this.source,
+        query: query ?? this.query,
+        note: note ?? this.note,
+        onCatalogue: onCatalogue ?? this.onCatalogue,
+      );
+
+  /// For the saved song list (and backups).
+  Map<String, Object?> toJson() => {
+        't': title,
+        'a': artist,
+        'l': links,
+        'src': source.name,
+        if (query.isNotEmpty) 'q': query,
+        if (note.isNotEmpty) 'n': note,
+        if (onCatalogue != null) 'c': onCatalogue,
+      };
+
+  static Song? fromJson(Map<Object?, Object?> m) => m['t'] is! String
+      ? null
+      : Song(
+          title: m['t'] as String,
+          artist: '${m['a'] ?? ''}',
+          links: {if (m['l'] is Map) for (final e in (m['l'] as Map).entries) '${e.key}': '${e.value}'},
+          source: SongSource.values.firstWhere((v) => v.name == m['src'], orElse: () => SongSource.stream),
+          query: m['q'] is String ? m['q'] as String : '',
+          note: m['n'] is String ? m['n'] as String : '',
+          onCatalogue: m['c'] is bool ? m['c'] as bool : null,
+        );
 
   /// "Artist — Title", or just the title.
   String get display => artist.isEmpty ? title : '$artist — $title';
@@ -42,19 +94,25 @@ class Song {
   int get hashCode => display.toLowerCase().hashCode;
 }
 
-enum SongSource { stream, feed, identified }
+/// stream: the station's title text. feed: its official now-playing feed. identified: a recognition
+/// service, or an AI guess confirmed on a streaming catalogue. guess: the AI's unconfirmed guess.
+enum SongSource { stream, feed, identified, guess }
 
 /// A streaming service the song can be opened in.
 class SongLink {
-  const SongLink(this.id, this.label, this.url);
+  const SongLink(this.id, this.label, this.url, {this.app});
   final String id;
   final String label;
   final Uri url;
+
+  /// Opens the service's own app straight to its search, tried before [url] (e.g. spotify:search:…).
+  final Uri? app;
 }
 
 /// Where to listen: direct links from recognition first, then searches that open the app if installed.
 /// What to type into a streaming app's search: no "(Radio Edit)", "[Live]", "feat. …" or "Official Video".
 String searchText(Song s) {
+  if (s.query.trim().isNotEmpty) return s.query.trim();
   String clean(String x) => x
       .replaceAll(RegExp(r'\(.*?\)|\[.*?\]'), ' ')
       .replaceAll(RegExp(r'\s(feat\.?|ft\.?|featuring)\s.*$', caseSensitive: false), ' ')
@@ -71,11 +129,13 @@ List<SongLink> songLinks(Song s) {
   final q = Uri.encodeComponent(searchText(s));
   Uri direct(String key, String fallback) => Uri.parse(s.links[key] ?? fallback);
   return [
-    SongLink('spotify', 'Spotify', direct('spotify', 'https://open.spotify.com/search/$q')),
+    SongLink('spotify', 'Spotify', direct('spotify', 'https://open.spotify.com/search/$q'),
+        app: s.links.containsKey('spotify') ? null : Uri.parse('spotify:search:$q')),
     SongLink('ytmusic', 'YouTube Music', direct('ytmusic', 'https://music.youtube.com/search?q=$q')),
     SongLink('apple', 'Apple Music', direct('apple', 'https://music.apple.com/search?term=$q')),
     SongLink('jiosaavn', 'JioSaavn', Uri.parse('https://www.jiosaavn.com/search/$q')),
     SongLink('youtube', 'YouTube', direct('youtube', 'https://www.youtube.com/results?search_query=$q')),
+    if (s.links['deezer'] case final l?) SongLink('deezer', 'Deezer', Uri.parse(l)),
     if (s.links['songlink'] case final l?) SongLink('songlink', 'All services', Uri.parse(l)),
   ];
 }

@@ -10,6 +10,7 @@ import '../geo/projection.dart';
 import '../models/place.dart';
 import '../models/station.dart';
 import '../services/agent.dart';
+import '../services/song_ai.dart';
 import '../services/album_art.dart';
 import '../services/ambient.dart';
 import '../services/device.dart';
@@ -96,6 +97,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     this.formatProbe,
     this.artClient,
     this.linkClient,
+    this.deezerClient,
     SongRecognizer? recognizer,
     AiModel? ai,
     NowPlayingClient? nowPlaying,
@@ -136,29 +138,92 @@ class AppState extends ChangeNotifier implements CarLibrary {
   /// Exact links to the song on Spotify, YouTube Music, YouTube and Apple Music (song.link).
   final SongLinkClient? linkClient;
 
-  Future<void> _findArt(Song s) async {
+  /// Deezer's catalogue, checked when Apple's has no match (null in tests that don't need it).
+  final DeezerClient? deezerClient;
+
+  /// AI clean-ups of station title text, so each song costs at most one call.
+  final Map<String, SongGuess?> _titleFixes = {};
+
+  /// Finds the song on the catalogues for its cover and exact links: Apple first, then Deezer, then (with
+  /// an AI key) the AI's spelling of it. A song nobody carries is marked so, instead of offering dead searches.
+  Future<void> _findArt(Song s, {SongGuess? guess}) async {
     final c = artClient;
     final seq = ++_artSeq;
     if (c == null) return;
-    final match = await c.lookup(s);
-    if (seq != _artSeq || _disposed || song != s) return;
+    bool stale() => seq != _artSeq || _disposed || song != s;
+    var match = await c.lookup(s);
+    if (stale()) return;
+    if (match?.cover != albumArt) {
+      albumArt = match?.cover;
+      notifyListeners();
+    }
+    final d = deezerClient;
+    var g = guess;
+    var looked = false; // looked on more than Apple, with real names
+    if (match == null && d != null && s.artist.isNotEmpty) {
+      match = await d.lookup(s);
+      looked = true;
+      if (stale()) return;
+    }
+    if (match == null && s.title.isNotEmpty) {
+      final m = textModel;
+      final key = s.display.toLowerCase();
+      if (g == null && m != null && s.source != SongSource.guess) {
+        if (_titleFixes.containsKey(key)) {
+          g = _titleFixes[key];
+        } else {
+          try {
+            g = await fixSongTitle(m, s, current);
+          } catch (_) {
+            g = null; // no key credit, offline: plain searches still work
+          }
+          if (_titleFixes.length > 200) _titleFixes.clear();
+          _titleFixes[key] = g;
+          if (stale()) return;
+        }
+      }
+      for (final x in g != null && g.isSong ? g.candidates : const <Song>[]) {
+        if (x == s) continue; // already tried above
+        match = await c.lookup(x) ?? await d?.lookup(x);
+        looked = true;
+        if (stale()) return;
+        if (match != null) break;
+      }
+    }
     if (match?.cover != albumArt) {
       albumArt = match?.cover;
       notifyListeners();
     }
     // The same track on every service, so "Spotify" opens the song itself rather than a search.
-    final apple = match?.appleUrl, lc = linkClient;
-    if (apple == null || lc == null) return;
-    final links = await lc.links(apple);
-    if (seq != _artSeq || _disposed || song != s || links.isEmpty) return;
-    final withLinks = Song(title: s.title, artist: s.artist, album: s.album, links: {...links, ...s.links}, source: s.source);
-    song = withLinks;
+    var links = <String, String>{};
+    final page = match?.page, lc = linkClient;
+    if (page != null) {
+      links = lc == null ? {if (match?.appleUrl case final a?) 'apple': a, if (match?.deezerUrl case final z?) 'deezer': z} : await lc.links(page);
+      if (stale()) return;
+    }
+    final found = match != null;
+    final updated = s.copyWith(
+      links: {...links, ...s.links},
+      // An AI guess becomes "Identified" once a catalogue has it.
+      source: found && s.source == SongSource.guess ? SongSource.identified : null,
+      query: !found && g != null && g.isSong && g.query.isNotEmpty ? g.query : null,
+      onCatalogue: found ? true : (looked ? false : null),
+    );
+    if (updated.source == s.source &&
+        updated.query == s.query &&
+        updated.onCatalogue == s.onCatalogue &&
+        updated.links.length == s.links.length) {
+      return;
+    }
+    song = updated;
     if (_songLog.isNotEmpty && _songLog.first == s) {
-      _songLog = [withLinks, ..._songLog.skip(1)];
-      unawaited(store.setJson('skyband_songs', [for (final x in _songLog) {'t': x.title, 'a': x.artist, 'l': x.links, 'src': x.source.name}]));
+      _songLog = [updated, ..._songLog.skip(1)];
+      _saveSongs();
     }
     notifyListeners();
   }
+
+  void _saveSongs() => unawaited(store.setJson('skyband_songs', [for (final x in _songLog) x.toJson()]));
 
   /// Reads a stream's real channel layout (stereo or mono) once it plays.
   final StreamProbe? formatProbe;
@@ -936,18 +1001,18 @@ class AppState extends ChangeNotifier implements CarLibrary {
   List<Song> get songLog => _songLog;
   List<Song> _songLog = [];
 
-  void _setSong(Song? s) {
-    if (s?.display != song?.display) {
+  void _setSong(Song? s, {SongGuess? guess}) {
+    if (s?.display != song?.display || guess != null) {
       albumArt = null;
       _artSeq++;
-      if (s != null) unawaited(_findArt(s));
+      if (s != null) unawaited(_findArt(s, guess: guess));
     }
     song = s;
     nowPlayingText = s?.display;
     if (s != null && (_songLog.isEmpty || _songLog.first != s)) {
       _logHeard(s);
       _songLog = [s, ..._songLog.where((x) => x != s)].take(100).toList();
-      unawaited(store.setJson('skyband_songs', [for (final x in _songLog) {'t': x.title, 'a': x.artist, 'l': x.links, 'src': x.source.name}]));
+      _saveSongs();
     }
   }
 
@@ -956,13 +1021,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     _songLog = [
       if (raw is List)
         for (final m in raw.whereType<Map>())
-          if (m['t'] is String)
-            Song(
-              title: m['t'] as String,
-              artist: '${m['a'] ?? ''}',
-              links: {if (m['l'] is Map) for (final e in (m['l'] as Map).entries) '${e.key}': '${e.value}'},
-              source: SongSource.values.firstWhere((v) => v.name == m['src'], orElse: () => SongSource.stream),
-            ),
+          if (Song.fromJson(m) case final s?) s,
     ];
   }
 
@@ -989,7 +1048,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
       return;
     }
     final s = Song.parse(t);
-    if (s == song && song?.source == SongSource.identified) return;
+    if (s == song && (song?.source == SongSource.identified || song?.source == SongSource.guess)) return;
     if (s.display == song?.display) return;
     _setSong(s);
     notifyListeners();
@@ -1027,24 +1086,64 @@ class AppState extends ChangeNotifier implements CarLibrary {
     return make(chosen) ?? make(chosen == 'audd' ? 'audiotag' : 'audd') ?? _builtInRecognizer;
   }
 
-  bool get canIdentify => sampler != null && recognizer != null && current != null;
+  /// A recognition service key, or a Gemini key (the AI listens), turns on "What's this song?".
+  bool get canIdentify => sampler != null && current != null && (recognizer != null || audioModel != null);
 
-  /// "What's this song?": records ~10 s of the station's own stream and asks the recognition service.
+  /// True when "What's this song?" will ask the AI (no recognition service, or as its backup).
+  bool get identifyWithAi => audioModel != null;
+
+  /// "What's this song?": records ~15 s of the station's own stream (no microphone, so headphones are fine).
+  /// A recognition service (AudioTag or AudD) tries first when it has a key; then Gemini listens and names
+  /// it, with a line of the lyrics. The AI's answer is checked against Apple Music and Deezer before it's
+  /// called "Identified"; otherwise it shows as a best guess.
   Future<void> identifySong() async {
-    final c = current, smp = sampler, rec = recognizer;
-    if (c == null || smp == null || rec == null || identifying) return;
+    final c = current, smp = sampler, rec = recognizer, m = audioModel;
+    if (c == null || smp == null || (rec == null && m == null) || identifying) return;
+    final mime = audioMime(c);
     identifying = true;
     notifyListeners();
+    String? failure;
     try {
-      final audio = await smp.sample(c, seconds: rec.sampleSeconds);
-      final found = await rec.identify(audio);
-      if (_disposed || current != c) return;
-      if (found == null) {
-        _toast('Couldn’t identify this one. Try again in a bit.');
-      } else {
-        _setSong(found);
-        _toast('Found it: ${found.display}');
+      final seconds = max(rec?.sampleSeconds ?? 0, m != null && mime != null ? 15 : 0);
+      final audio = await smp.sample(c, seconds: seconds);
+      if (rec != null) {
+        try {
+          final found = await rec.identify(audio);
+          if (_disposed || current != c) return;
+          if (found != null) {
+            _setSong(found);
+            _toast('Found it: ${found.display}');
+            return;
+          }
+          failure = '${rec.name} couldn’t identify this one';
+        } on RecognizeException catch (e) {
+          failure = e.message;
+        }
       }
+      if (m == null) {
+        _toast(failure == null || failure.endsWith('this one') ? 'Couldn’t identify this one. Try again in a bit.' : failure);
+        return;
+      }
+      if (mime == null) {
+        _toast('The AI can’t listen to this station’s stream type (HLS) yet');
+        return;
+      }
+      final recent = [for (final x in _songLog) if (x.source != SongSource.guess) x];
+      final g = parseSongGuess(await m.listen(audio, mime, identifyPrompt(c, onAir: song, recent: recent)));
+      if (_disposed || current != c) return;
+      if (g == null) {
+        _toast('The AI didn’t give an answer. Try again in a bit.');
+      } else if (!g.isSong) {
+        _toast('That’s talk or an ad right now. Try again during a song.');
+      } else if (!g.named && g.lyric.isEmpty) {
+        _toast('The AI couldn’t name this one. Try again in a bit.');
+      } else {
+        final guessed = g.toSong();
+        _setSong(guessed, guess: g);
+        _toast(g.named ? 'Best guess: ${guessed.display}. Checking streaming services…' : 'Unknown song. Search by the lyrics it heard.');
+      }
+    } on AgentException catch (e) {
+      _toast(e.message);
     } on RecognizeException catch (e) {
       _toast(e.message);
     } catch (_) {
@@ -1488,7 +1587,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     if (d == null) return;
     switch (await d.openShazam()) {
       case 'opened':
-        _toast('skyband keeps playing while Shazam listens');
+        _toast('Shazam listens through the mic: play skyband on the speaker, not headphones');
       case 'store':
         _toast('Install Shazam, then tap “Shazam it” again');
       default:

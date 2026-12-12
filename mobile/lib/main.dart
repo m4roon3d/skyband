@@ -63,6 +63,7 @@ Future<void> main() async {
     formatProbe: StreamProbe(),
     artClient: AlbumArtClient(),
     linkClient: SongLinkClient(),
+    deezerClient: DeezerClient(),
     // A token can be built in at release time (GitHub secret AUDD_API_TOKEN) or set in Settings.
     recognizer: _auddToken.isEmpty ? null : AuddRecognizer(_auddToken),
   );

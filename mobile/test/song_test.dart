@@ -179,7 +179,7 @@ void main() {
       expect(s.canShazam, isTrue);
       await s.openShazam();
       expect(device.shazamCalls, 1);
-      expect(s.message, contains('keeps playing'));
+      expect(s.message, contains('speaker, not headphones'));
       device.shazam = 'store';
       await s.openShazam();
       expect(s.message, contains('Install Shazam'));

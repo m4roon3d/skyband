@@ -15,10 +15,22 @@ class SongPanel extends StatelessWidget {
         'apple' => Icons.music_note_rounded,
         'jiosaavn' => Icons.library_music_rounded,
         'youtube' => Icons.smart_display_rounded,
+        'deezer' => Icons.album_rounded,
         _ => Icons.link_rounded,
       };
 
   static Future<void> open(Uri u) => launchUrl(u, mode: LaunchMode.externalApplication);
+
+  /// The service's own app straight to its search when it's installed (Spotify ignores web search links), else the web page.
+  static Future<void> openLink(SongLink l) async {
+    final app = l.app;
+    if (app != null) {
+      try {
+        if (await launchUrl(app, mode: LaunchMode.externalNonBrowserApplication)) return;
+      } catch (_) {/* not installed */}
+    }
+    await open(l.url);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +43,7 @@ class SongPanel extends StatelessWidget {
 
     final source = switch (song?.source) {
       SongSource.identified => 'Identified',
+      SongSource.guess => 'Best guess (AI)',
       SongSource.feed => 'From the station',
       SongSource.stream => 'From the stream',
       null => '',
@@ -79,6 +92,26 @@ class SongPanel extends StatelessWidget {
           const SizedBox(height: 4),
           Text(song.title, key: const Key('song-title'), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: p.text)),
           if (song.artist.isNotEmpty) Text(song.artist, style: TextStyle(fontSize: 13, color: p.soft)),
+          if (song.note.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('“${song.note}”', key: const Key('song-lyric'), style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: p.muted)),
+            ),
+          if (song.onCatalogue == false)
+            Padding(
+              key: const Key('song-not-found'),
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Icon(Icons.info_outline_rounded, size: 16, color: p.muted),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Not on Spotify, Apple Music or Deezer. This station may play its own library or AI-made music. Search anyway:',
+                    style: TextStyle(fontSize: 12, color: p.muted),
+                  ),
+                ),
+              ]),
+            ),
           const SizedBox(height: 10),
           SizedBox(
             height: 38,
@@ -90,7 +123,7 @@ class SongPanel extends StatelessWidget {
                     key: Key('song-link-${l.id}'),
                     avatar: Icon(iconFor(l.id), size: 18, color: p.accent),
                     label: Text(l.label),
-                    onPressed: () => open(l.url),
+                    onPressed: () => openLink(l),
                   ),
                 ),
             ]),
@@ -109,7 +142,7 @@ class SongPanel extends StatelessWidget {
             Row(children: [
               SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.4, color: p.accent)),
               const SizedBox(width: 10),
-              Text('Listening to the stream…', style: TextStyle(color: p.muted)),
+              Text(app.identifyWithAi ? 'Listening to the stream (AI)…' : 'Listening to the stream…', style: TextStyle(color: p.muted)),
             ])
           else
             Wrap(spacing: 8, runSpacing: 8, children: [
@@ -167,7 +200,14 @@ Future<void> showSongHistory(BuildContext context) => showModalBottomSheet<void>
                     ExpansionTile(
                       title: Text(s.title, style: TextStyle(fontWeight: FontWeight.w700, color: p.text)),
                       subtitle: s.artist.isEmpty ? null : Text(s.artist, style: TextStyle(color: p.muted)),
-                      leading: Icon(s.source == SongSource.identified ? Icons.manage_search_rounded : Icons.radio_rounded, color: p.accent),
+                      leading: Icon(
+                        switch (s.source) {
+                          SongSource.identified => Icons.manage_search_rounded,
+                          SongSource.guess => Icons.auto_awesome_rounded,
+                          _ => Icons.radio_rounded,
+                        },
+                        color: p.accent,
+                      ),
                       childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                       children: [
                         Wrap(spacing: 8, runSpacing: 8, children: [
@@ -175,7 +215,7 @@ Future<void> showSongHistory(BuildContext context) => showModalBottomSheet<void>
                             ActionChip(
                               avatar: Icon(SongPanel.iconFor(l.id), size: 18, color: p.accent),
                               label: Text(l.label),
-                              onPressed: () => SongPanel.open(l.url),
+                              onPressed: () => SongPanel.openLink(l),
                             ),
                         ]),
                       ],
