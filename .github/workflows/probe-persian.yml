@@ -1,0 +1,34 @@
+name: probe persian
+on: push
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: find stations
+        run: |
+          for q in "persian%20vibe" "persianvibe" "radio%20javan" "persian"; do
+            echo "== $q"
+            curl -s -A skyband "https://de1.api.radio-browser.info/json/stations/byname/$q?limit=8&hidebroken=true&order=clickcount&reverse=true" | jq -r '.[] | [.name,.countrycode,.codec,.bitrate,.url_resolved] | @tsv'
+          done
+          curl -s -A skyband "https://de1.api.radio-browser.info/json/stations/byname/persian%20vibe?limit=5" | jq -r '.[].url_resolved' > urls.txt
+          curl -s -A skyband "https://de1.api.radio-browser.info/json/stations/bytag/persian?limit=6&hidebroken=true&order=clickcount&reverse=true" | jq -r '.[].url_resolved' >> urls.txt
+          cat urls.txt
+      - name: read icy titles
+        run: |
+          cat > icy.py <<'PY'
+          import sys, urllib.request, time
+          url = sys.argv[1]
+          try:
+            r = urllib.request.urlopen(urllib.request.Request(url, headers={'Icy-MetaData':'1','User-Agent':'skyband'}), timeout=15)
+          except Exception as e:
+            print('  ERR', e); sys.exit()
+          mi = r.headers.get('icy-metaint'); print('  type', r.headers.get('content-type'), 'metaint', mi, 'name', r.headers.get('icy-name'))
+          if not mi: sys.exit()
+          mi = int(mi); seen=set(); end=time.time()+75
+          while time.time() < end:
+            r.read(mi); n = r.read(1)[0]*16
+            if n:
+              m = r.read(n).rstrip(b'\0')
+              if m not in seen: seen.add(m); print('  META', m.decode('utf-8','replace'))
+          PY
+          while read u; do echo "== $u"; timeout 90 python3 icy.py "$u" || true; done < urls.txt
