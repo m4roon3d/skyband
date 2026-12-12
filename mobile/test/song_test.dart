@@ -46,6 +46,9 @@ void main() {
       for (final junk in [null, '', ' - ', 'Radio Mirchi', 'RADIO MIRCHI 98.3', 'www.radiomirchi.com', 'https://x.fm/ad', 'Unknown', 'Advert - Break', 'Live Stream']) {
         expect(cleanStreamTitle(junk, radio), isNull, reason: '$junk');
       }
+      final pv = st('pv', name: 'Persian Vibe Radio');
+      expect(cleanStreamTitle('Persian Vibe Radio - Persian Vibe Radio', pv), isNull);
+      expect(cleanStreamTitle('Theo Lambert - Sans Manteau', pv), 'Theo Lambert - Sans Manteau');
     });
 
     test('artist and title are split on common separators', () {

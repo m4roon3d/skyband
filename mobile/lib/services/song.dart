@@ -155,6 +155,7 @@ String? cleanStreamTitle(String? raw, Station s) {
   String norm(String x) => x.toLowerCase().replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), '');
   final name = norm(s.name);
   if (name.isNotEmpty && (norm(t) == name || norm(t).startsWith(name) && norm(t).length - name.length < 4)) return null;
+  if (name.length >= 4 && norm(t).replaceAll(name, '').length < 4) return null; // "Persian Vibe Radio - Persian Vibe Radio"
   return t;
 }
 
