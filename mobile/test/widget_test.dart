@@ -152,6 +152,32 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('Appearance: the theme gallery scrolls sideways and every theme can be picked', (tester) async {
+    final (state, _) = await pumpApp(tester);
+    await tester.tap(find.text('Library'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open-appearance')));
+    await tester.pumpAndSettle();
+    final gallery = find.byKey(const Key('theme-gallery'));
+    expect(gallery, findsOneWidget);
+    expect(tester.widget<ListView>(gallery).scrollDirection, Axis.horizontal);
+    for (final id in ['onyx', 'mist', 'dial', 'graphite', 'midnight']) {
+      // Swipe the row until the card can be tapped (left for later themes, right to come back).
+      final card = find.byKey(Key('theme-$id'));
+      for (var i = 0; i < 12 && card.hitTestable().evaluate().isEmpty; i++) {
+        await tester.drag(gallery, Offset(id == 'midnight' ? 160 : -160, 0));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(Key('theme-$id')));
+      await tester.pumpAndSettle();
+      expect(state.palette.id, id);
+    }
+    expect(find.byKey(const Key('theme-aurora')), findsNothing);
+    expect(find.byKey(const Key('theme-saffron')), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('Settings: widget transparency presets, glow and the live preview', (tester) async {
     final (state, _) = await pumpApp(tester);
     await tester.tap(find.text('Library'));

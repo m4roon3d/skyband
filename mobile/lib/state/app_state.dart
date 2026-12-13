@@ -306,9 +306,9 @@ class AppState extends ChangeNotifier implements CarLibrary {
   FontChoice get font => fontById(fontId);
 
   void setTheme(String id) {
-    themeId = id;
+    themeId = paletteById(id).id;
     followSun = false;
-    unawaited(store.setString('skyband_theme', id));
+    unawaited(store.setString('skyband_theme', themeId));
     unawaited(store.setBool('skyband_follow_sun', false));
     notifyListeners();
   }
@@ -488,7 +488,8 @@ class AppState extends ChangeNotifier implements CarLibrary {
     autoSkip = store.autoSkip;
     place = store.lastPlace ?? anchorPlaces.first;
     scope = store.lastScope;
-    themeId = store.getString('skyband_theme') ?? 'midnight';
+    // Themes that were retired (Aurora, Saffron) fall back to Midnight.
+    themeId = paletteById(store.getString('skyband_theme') ?? 'midnight').id;
     followSun = store.getBool('skyband_follow_sun') ?? false;
     fontId = store.getString('skyband_font') ?? 'modern';
     shading = store.getBool('skyband_shading') ?? true;

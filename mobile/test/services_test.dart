@@ -43,8 +43,8 @@ void main() {
   });
 
   group('themes', () {
-    test('four themes, Midnight first, readable text on every surface', () {
-      expect(palettes.map((p) => p.id), ['midnight', 'daylight', 'aurora', 'saffron']);
+    test('six themes, Midnight first, readable text on every surface', () {
+      expect(palettes.map((p) => p.id), ['midnight', 'daylight', 'onyx', 'mist', 'dial', 'graphite']);
       double lum(Color c) {
         double ch(double v) => v <= 0.03928 ? v / 12.92 : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
         return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);

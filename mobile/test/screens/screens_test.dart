@@ -52,20 +52,20 @@ void main() {
     await shot(t, '3-globe-daylight');
   });
   testWidgets('tour', (t) async {
-    final (s, p) = await boot(t, theme: 'saffron');
+    final (s, p) = await boot(t, theme: 'dial');
     await t.tap(find.byKey(const Key('start-tour')));
     await t.pump(const Duration(seconds: 2));
     p.status.add(PlayerStatus.playing);
     await t.pump(const Duration(seconds: 2));
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/4-tour-saffron.png'));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/4-tour-dial.png'));
     s.stopTour(silent: true);
     p.status.add(PlayerStatus.paused);
     await t.pump(const Duration(seconds: 5));
   });
   testWidgets('discover', (t) async {
-    final (s, _) = await boot(t, theme: 'aurora');
+    final (s, _) = await boot(t, theme: 'mist');
     s.setTab(1);
-    await shot(t, '5-discover-aurora');
+    await shot(t, '5-discover-mist');
   });
   testWidgets('now playing', (t) async {
     final (s, p) = await boot(t);
@@ -84,4 +84,14 @@ void main() {
     s.setTab(2);
     await shot(t, '7-library');
   });
+  for (final theme in ['midnight', 'onyx', 'dial']) {
+    testWidgets('appearance $theme', (t) async {
+      final (s, _) = await boot(t, theme: theme);
+      s.setTab(2);
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('open-appearance')));
+      await t.pumpAndSettle();
+      await shot(t, '8-appearance-$theme');
+    });
+  }
 }

@@ -333,14 +333,14 @@ void main() {
   group('appearance + filters + ambient', () {
     test('theme, font, follow-the-sun and default map view persist', () async {
       final s = await make();
-      s.setTheme('aurora');
+      s.setTheme('onyx');
       s.setFont('mono');
       s.setDefaultMapView(MapView.satellite);
       s.setShading(false);
-      expect(s.palette.id, 'aurora');
+      expect(s.palette.id, 'onyx');
       final again = AppState(api: FakeApi(), player: FakePlayer(), store: s.store, clock: () => DateTime(2026, 12, 4, 12));
       await again.init();
-      expect(again.palette.id, 'aurora');
+      expect(again.palette.id, 'onyx');
       expect(again.font.id, 'mono');
       expect(again.mapView, MapView.satellite);
       expect(again.shading, isFalse);
@@ -350,6 +350,17 @@ void main() {
       s.setFollowSun(true);
       expect(s.palette.id, 'midnight');
       clock = DateTime(2026, 12, 4, 21, 0);
+    });
+
+    test('retired themes (Aurora, Saffron) open as Midnight', () async {
+      for (final old in ['aurora', 'saffron']) {
+        final s = await make(seed: {'skyband_theme': old});
+        expect(s.themeId, 'midnight');
+        expect(s.palette.id, 'midnight');
+      }
+      final s = await make();
+      s.setTheme('saffron');
+      expect(s.themeId, 'midnight');
     });
 
     test('genre, sort and reset', () async {

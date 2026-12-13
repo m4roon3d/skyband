@@ -53,7 +53,7 @@ void main() {
   group('Store backup format', () {
     test('dump keeps typed skyband keys and leaves out device-only ones', () async {
       final store = await memoryStore({
-        'skyband_theme': 'aurora',
+        'skyband_theme': 'onyx',
         'skyband_shading': false,
         'skyband_widget_opacity': 25,
         'skyband_alarm': 123,
@@ -62,7 +62,7 @@ void main() {
       });
       final d = store.dump();
       expect(d.keys, ['skyband_shading', 'skyband_theme', 'skyband_widget_opacity']);
-      expect(Store.untyped(d['skyband_theme']), 'aurora');
+      expect(Store.untyped(d['skyband_theme']), 'onyx');
       expect(Store.untyped(d['skyband_shading']), false);
       expect(Store.untyped(d['skyband_widget_opacity']), 25);
       expect(Store.untyped({'t': 'i', 'v': 'nope'}), isNull);
@@ -75,7 +75,7 @@ void main() {
       await a.init();
       a.toggleFavorite(st('fav1'));
       a.toggleFavorite(st('fav2'));
-      a.setTheme('aurora');
+      a.setTheme('onyx');
       a.setWidgetOpacity(25);
       a.setWidgetGlow(false);
       a.setAlarm(7, 0);
@@ -99,7 +99,7 @@ void main() {
       expect(r.savedAdded, 2);
       expect(r.stampsAdded, 1);
       expect(b.favorites.map((s) => s.id), ['mine', 'fav2', 'fav1']);
-      expect(b.themeId, 'aurora');
+      expect(b.themeId, 'onyx');
       expect(b.widgetOpacity, 25);
       expect(b.widgetGlow, isFalse);
       expect(b.passport.single.country, 'Japan');
