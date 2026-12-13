@@ -76,6 +76,7 @@ class Store {
   bool? getBool(String key) => _prefs.getBool(key);
   Future<void> setBool(String key, bool value) => _prefs.setBool(key, value);
   int? getInt(String key) => _prefs.getInt(key);
+  Future<void> remove(String key) => _prefs.remove(key);
   Future<void> setInt(String key, int? value) => value == null ? _prefs.remove(key) : _prefs.setInt(key, value);
 
   Object? getJson(String key) {
@@ -94,9 +95,12 @@ class Store {
   static const deviceOnly = {'skyband_alarm', 'skyband_last_backup', 'skyband_asked_notifications', 'skyband_audd_token', 'skyband_audiotag_key',
     'skyband_claude_key', 'skyband_gemini_key'};
 
+  /// Automatic-backup settings (folder, timestamps) are this phone's too.
+  static bool isDeviceOnly(String key) => deviceOnly.contains(key) || key.startsWith('skyband_auto_backup');
+
   /// Every skyband setting and collection, typed, for an encrypted backup.
   Map<String, Object?> dump() => {
-        for (final k in _prefs.getKeys().where((k) => k.startsWith('skyband_') && !deviceOnly.contains(k)).toList()..sort())
+        for (final k in _prefs.getKeys().where((k) => k.startsWith('skyband_') && !isDeviceOnly(k)).toList()..sort())
           k: ?_typed(_prefs.get(k)),
       };
 
@@ -124,7 +128,7 @@ class Store {
 
   /// Writes one restored value with its original type. Only skyband keys are accepted.
   Future<void> putRaw(String key, Object value) async {
-    if (!key.startsWith('skyband_') || deviceOnly.contains(key)) return;
+    if (!key.startsWith('skyband_') || isDeviceOnly(key)) return;
     switch (value) {
       case String():
         await _prefs.setString(key, value);

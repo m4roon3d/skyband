@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android's own cloud backup and phone-to-phone transfer (Android 12+): settings and collections go,
+     the Keystore-sealed secrets (auto-backup key) stay on this phone. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="." />
+        <exclude domain="sharedpref" path="skyband_secrets.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="." />
+        <exclude domain="sharedpref" path="skyband_secrets.xml" />
+    </device-transfer>
+</data-extraction-rules>

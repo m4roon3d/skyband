@@ -77,6 +77,7 @@ class MainActivity : AudioServiceActivity() {
         }
 
         MethodChannel(messenger, "skyband/files").setMethodCallHandler { call, result ->
+            if (handleAutoBackup(call, result)) return@setMethodCallHandler
             if (pendingFile != null) {
                 result.error("busy", "A file picker is already open", null)
                 return@setMethodCallHandler
@@ -98,6 +99,12 @@ class MainActivity : AudioServiceActivity() {
                         .addCategory(Intent.CATEGORY_OPENABLE)
                         .setType("*/*")
                     launchPicker(i, REQ_OPEN)
+                }
+                "pickFolder" -> {
+                    pendingFile = result
+                    launchPicker(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                    ), REQ_TREE)
                 }
                 else -> result.notImplemented()
             }
@@ -254,6 +261,37 @@ class MainActivity : AudioServiceActivity() {
         return mgr.requestPinAppWidget(ComponentName(this, SkybandWidgetProvider::class.java), null, null)
     }
 
+    private val io = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /** Folder and secret calls for automatic backups. They never open a picker, so they run even while one is open. */
+    private fun handleAutoBackup(call: io.flutter.plugin.common.MethodCall, result: MethodChannel.Result): Boolean {
+        val ctx = applicationContext
+        val main = android.os.Handler(mainLooper)
+        fun off(work: () -> Any?) {
+            io.execute {
+                try {
+                    val v = work()
+                    main.post { result.success(v) }
+                } catch (e: Exception) {
+                    main.post { result.error("io", e.message ?: "Backup folder error", null) }
+                }
+            }
+        }
+        val tree = call.argument<String>("folder")?.let { android.net.Uri.parse(it) }
+        when (call.method) {
+            "folderAvailable" -> off { tree != null && AutoBackupFolder.available(ctx, tree) }
+            "listFolder" -> off { AutoBackupFolder.list(ctx, tree!!) }
+            "writeToFolder" -> off { AutoBackupFolder.write(ctx, tree!!, call.argument<String>("name")!!, call.argument<ByteArray>("bytes")!!); true }
+            "readFromFolder" -> off { AutoBackupFolder.read(ctx, tree!!, call.argument<String>("name")!!) }
+            "deleteFromFolder" -> off { AutoBackupFolder.delete(ctx, tree!!, call.argument<String>("name")!!); true }
+            "releaseFolder" -> off { if (tree != null) AutoBackupFolder.release(ctx, tree); true }
+            "getSecret" -> off { AutoBackupFolder.getSecret(ctx, call.argument<String>("name")!!) }
+            "putSecret" -> off { AutoBackupFolder.putSecret(ctx, call.argument<String>("name")!!, call.argument<String>("value")); true }
+            else -> return false
+        }
+        return true
+    }
+
     private fun launchPicker(i: Intent, code: Int) {
         try {
             @Suppress("DEPRECATION")
@@ -268,7 +306,7 @@ class MainActivity : AudioServiceActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQ_SAVE && requestCode != REQ_OPEN) return
+        if (requestCode != REQ_SAVE && requestCode != REQ_OPEN && requestCode != REQ_TREE) return
         val result = pendingFile ?: return
         val bytes = pendingBytes
         pendingFile = null
@@ -276,6 +314,15 @@ class MainActivity : AudioServiceActivity() {
         val uri = data?.data
         if (resultCode != Activity.RESULT_OK || uri == null) {
             result.success(if (requestCode == REQ_SAVE) false else null)
+            return
+        }
+        if (requestCode == REQ_TREE) {
+            try {
+                AutoBackupFolder.takePermission(applicationContext, uri)
+                result.success(mapOf("uri" to uri.toString(), "name" to AutoBackupFolder.displayName(applicationContext, uri)))
+            } catch (e: Exception) {
+                result.error("io", e.message ?: "Couldn't use that folder", null)
+            }
             return
         }
         try {
@@ -308,6 +355,7 @@ class MainActivity : AudioServiceActivity() {
         private const val REQ_SAVE = 4101
         private const val REQ_OPEN = 4102
         private const val REQ_NOTIFY = 4103
+        private const val REQ_TREE = 4104
 
         /** Must match androidNotificationChannelId in Dart (main.dart). */
         const val PLAYBACK_CHANNEL = "io.github.m4roon3d.skyband.nowplaying"

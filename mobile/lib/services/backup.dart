@@ -5,6 +5,29 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 
+/// A passphrase already stretched with PBKDF2, plus the salt and rounds that go in each file's header.
+class BackupKey {
+  const BackupKey({required this.salt, required this.key, required this.iterations});
+
+  final List<int> salt;
+  final List<int> key;
+  final int iterations;
+
+  String toJson() => jsonEncode({'salt': base64Encode(salt), 'key': base64Encode(key), 'iter': iterations});
+
+  static BackupKey? fromJson(String? raw) {
+    if (raw == null) return null;
+    try {
+      final m = jsonDecode(raw) as Map<String, Object?>;
+      final key = base64Decode(m['key']! as String);
+      if (key.length != 32) return null;
+      return BackupKey(salt: base64Decode(m['salt']! as String), key: key, iterations: m['iter']! as int);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
 class BackupException implements Exception {
   const BackupException(this.message);
   final String message;
@@ -40,11 +63,24 @@ class BackupCodec {
     return SecretKey(bytes);
   }
 
-  Future<Uint8List> encrypt(Map<String, Object?> payload, String passphrase) async {
+  Future<Uint8List> encrypt(Map<String, Object?> payload, String passphrase) async =>
+      encryptWithKey(payload, await deriveKey(passphrase));
+
+  /// Stretches [passphrase] once, with a fresh salt. Automatic backups keep the result (never the passphrase)
+  /// so each later backup skips the slow step; every file still opens with the passphrase alone.
+  Future<BackupKey> deriveKey(String passphrase) async {
     if (passphrase.length < minPassphrase) throw const BackupException('Use a passphrase of at least 8 characters');
     final rnd = Random.secure();
     final salt = List<int>.generate(16, (_) => rnd.nextInt(256));
     final key = await _derive(passphrase, salt, iterations);
+    return BackupKey(salt: salt, key: await key.extractBytes(), iterations: iterations);
+  }
+
+  /// Encrypts with an already stretched key. A new random nonce every time, so reusing the key is safe.
+  Future<Uint8List> encryptWithKey(Map<String, Object?> payload, BackupKey k) async {
+    final salt = k.salt;
+    final iterations = k.iterations;
+    final key = SecretKey(k.key);
     final box = await _aes.encrypt(
       utf8.encode(jsonEncode(payload)),
       secretKey: key,
