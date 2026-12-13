@@ -43,6 +43,15 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Test
         run: flutter test
+      - name: TEMP render screens
+        if: always()
+        run: flutter test --tags screens --update-goldens test/screens || true
+      - name: TEMP upload screens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens
+          path: mobile/test/screens/out
       - name: Release signing key (from repository secrets, if set)
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
