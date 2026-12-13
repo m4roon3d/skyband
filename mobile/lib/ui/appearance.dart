@@ -335,8 +335,8 @@ class _MiniScene extends CustomPainter {
         canvas.drawCircle(Offset(_stars[i].dx * size.width, _stars[i].dy * size.height), i % 4 == 0 ? 0.9 : 0.5, sp);
       }
     }
-    final r = size.width * 0.66;
-    final c = Offset(size.width * 0.56, size.height * 1.02);
+    final r = size.width * 0.62;
+    final c = Offset(size.width * 0.62, size.height * 0.84);
     final sphere = Rect.fromCircle(center: c, radius: r);
     // Soft accent halo behind the globe.
     canvas.drawCircle(c, r + 10, Paint()..color = t.accent.withValues(alpha: t.isDark ? 0.10 : 0.07)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10));
