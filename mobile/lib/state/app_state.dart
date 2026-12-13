@@ -12,6 +12,7 @@ import '../models/station.dart';
 import '../services/agent.dart';
 import '../services/song_ai.dart';
 import '../services/album_art.dart';
+import '../services/backup.dart';
 import '../services/ambient.dart';
 import '../services/device.dart';
 import '../services/media_session.dart';
@@ -103,6 +104,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     NowPlayingClient? nowPlaying,
     Random? random,
     DateTime Function()? clock,
+    this.backupCodec = const BackupCodec(),
   })  : _random = random ?? Random(),
         _now = clock ?? DateTime.now,
         _nowPlaying = nowPlaying,
@@ -117,6 +119,9 @@ class AppState extends ChangeNotifier implements CarLibrary {
 
   final RadioApi api;
   final RadioPlayer player;
+
+  /// Encrypts backups (fewer PBKDF2 rounds in tests).
+  final BackupCodec backupCodec;
   final Store store;
   final Locator? locate;
   final AmbientMixer? ambient;
@@ -478,6 +483,8 @@ class AppState extends ChangeNotifier implements CarLibrary {
     if (a != null) _armAlarm(DateTime.fromMillisecondsSinceEpoch(a));
     _announceDigest();
     notifyListeners();
+    // The daily copy: written on the first start of a new day (or after a change), never if nothing's due.
+    if (autoBackupOn) unawaited(runAutoBackup());
     await loadStations();
   }
 
@@ -880,7 +887,11 @@ class AppState extends ChangeNotifier implements CarLibrary {
   void setForeground(bool on) {
     if (on == foreground) return;
     foreground = on;
-    if (!on) _saveStats();
+    if (!on) {
+      _saveStats();
+      // Leaving the app: write a pending automatic backup now rather than in a minute.
+      if (autoBackupOn) unawaited(runAutoBackup());
+    }
   }
 
   void _onIndex(int? i) {
@@ -1859,6 +1870,174 @@ class AppState extends ChangeNotifier implements CarLibrary {
     notifyListeners();
   }
 
+  // ---------------------------------------------------------------- automatic backup
+  /// The file automatic backups keep up to date in the chosen folder.
+  static const autoBackupFile = 'skyband-backup.skyband';
+
+  /// Dated copies kept beside it (one per day, newest [autoBackupCopies]).
+  static const autoBackupCopies = 3;
+  static final _datedCopy = RegExp(r'^skyband-auto-\d{4}-\d{2}-\d{2}\.skyband$');
+
+  /// How long after a change the backup is written, and the least time between two writes.
+  static const autoBackupDelay = Duration(minutes: 1);
+  static const autoBackupMinGap = Duration(minutes: 10);
+
+  static const _kAutoFolder = 'skyband_auto_backup_folder';
+  static const _kAutoFolderName = 'skyband_auto_backup_folder_name';
+  static const _kAutoAt = 'skyband_auto_backup_at';
+  static const _kAutoHash = 'skyband_auto_backup_hash';
+  static const _kAutoDay = 'skyband_auto_backup_day';
+  static const _kAutoProblem = 'skyband_auto_backup_problem';
+  static const _autoSecret = 'auto_backup_key';
+
+  Timer? _autoTimer;
+  DateTime? _lastAutoWrite;
+
+  /// True while an automatic backup is being written.
+  bool autoBackupBusy = false;
+
+  String? get autoBackupFolder => store.getString(_kAutoFolder);
+  String? get autoBackupFolderName => store.getString(_kAutoFolderName);
+  bool get autoBackupOn => autoBackupFolder != null;
+
+  /// When the automatic backup was last written.
+  DateTime? get autoBackupAt {
+    final ms = store.getInt(_kAutoAt);
+    return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+  }
+
+  /// Why the last automatic backup failed (cleared by the next good one).
+  String? get autoBackupProblem => store.getString(_kAutoProblem);
+
+  static String _day(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  /// FNV-1a over the backed-up settings, to tell whether anything changed since the last write.
+  static String _fingerprint(Object? prefs) {
+    var h = 0x811c9dc5;
+    for (final b in utf8.encode(jsonEncode(prefs))) {
+      h = ((h ^ b) * 0x01000193) & 0xffffffff;
+    }
+    return h.toRadixString(16);
+  }
+
+  /// Turns automatic backups on: picks a folder, stretches [passphrase] once and keeps only the resulting key
+  /// (sealed by the phone's Keystore), then writes the first backup. False when the folder picker was cancelled.
+  Future<bool> enableAutoBackup(String passphrase) async {
+    final d = device;
+    if (d == null) throw const BackupException('Automatic backups aren’t available on this device');
+    final picked = await d.pickBackupFolder();
+    if (picked == null) return false;
+    final key = await backupCodec.deriveKey(passphrase);
+    final old = autoBackupFolder;
+    if (old != null && old != picked.uri) await d.releaseFolder(old);
+    await d.putSecret(_autoSecret, key.toJson());
+    await store.setString(_kAutoFolder, picked.uri);
+    await store.setString(_kAutoFolderName, picked.name);
+    for (final k in [_kAutoHash, _kAutoDay, _kAutoProblem]) {
+      await store.remove(k);
+    }
+    await runAutoBackup(force: true);
+    return true;
+  }
+
+  /// Moves automatic backups to another folder (same passphrase). False when cancelled.
+  Future<bool> changeAutoBackupFolder() async {
+    final d = device;
+    final old = autoBackupFolder;
+    if (d == null || old == null) return false;
+    final picked = await d.pickBackupFolder();
+    if (picked == null) return false;
+    if (picked.uri != old) await d.releaseFolder(old);
+    await store.setString(_kAutoFolder, picked.uri);
+    await store.setString(_kAutoFolderName, picked.name);
+    await store.remove(_kAutoProblem);
+    await runAutoBackup(force: true);
+    return true;
+  }
+
+  /// Turns automatic backups off. The files already in the folder stay there.
+  Future<void> disableAutoBackup() async {
+    _autoTimer?.cancel();
+    _autoTimer = null;
+    final d = device;
+    final folder = autoBackupFolder;
+    if (d != null) {
+      if (folder != null) await d.releaseFolder(folder);
+      await d.putSecret(_autoSecret, null);
+    }
+    for (final k in [_kAutoFolder, _kAutoFolderName, _kAutoAt, _kAutoHash, _kAutoDay, _kAutoProblem]) {
+      await store.remove(k);
+    }
+    notifyListeners();
+  }
+
+  /// Writes the backup file (and today's dated copy) when something changed or a day has passed, or always
+  /// with [force]. True when a file was written.
+  Future<bool> runAutoBackup({bool force = false}) async {
+    _autoTimer?.cancel();
+    _autoTimer = null;
+    final d = device;
+    final folder = autoBackupFolder;
+    if (d == null || folder == null || autoBackupBusy || _disposed) return false;
+    final data = buildBackup();
+    final hash = _fingerprint(data['prefs']);
+    final today = _day(now());
+    if (!force && autoBackupProblem == null && store.getString(_kAutoHash) == hash && store.getString(_kAutoDay) == today) return false;
+    autoBackupBusy = true;
+    try {
+      final key = BackupKey.fromJson(await d.getSecret(_autoSecret));
+      if (key == null) throw const BackupException('Set your passphrase again to keep backing up');
+      if (!await d.folderAvailable(folder)) {
+        throw BackupException('Can’t reach ${autoBackupFolderName ?? 'the backup folder'} any more. Pick the folder again.');
+      }
+      final bytes = await backupCodec.encryptWithKey(data, key);
+      await d.writeToFolder(folder, autoBackupFile, bytes);
+      await d.writeToFolder(folder, 'skyband-auto-$today.skyband', bytes);
+      final dated = (await d.listFolder(folder)).where(_datedCopy.hasMatch).toList()..sort();
+      for (final old in dated.reversed.skip(autoBackupCopies)) {
+        await d.deleteFromFolder(folder, old);
+      }
+      final t = now();
+      _lastAutoWrite = t;
+      await store.setString(_kAutoHash, hash);
+      await store.setString(_kAutoDay, today);
+      await store.setInt(_kAutoAt, t.millisecondsSinceEpoch);
+      await store.setInt('skyband_last_backup', t.millisecondsSinceEpoch);
+      await store.remove(_kAutoProblem);
+      return true;
+    } catch (e) {
+      final why = e is BackupException ? e.message : 'Couldn’t write the backup: $e';
+      await store.setString(_kAutoProblem, why);
+      _lastAutoWrite = now(); // wait the usual gap before trying again
+      return false;
+    } finally {
+      autoBackupBusy = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  /// Every change notifies listeners; with automatic backups on, that schedules a check a minute later
+  /// (at most one write every [autoBackupMinGap]). Unchanged data writes nothing.
+  void _autoBackupPoke() {
+    if (_disposed || _autoTimer != null || autoBackupBusy || device == null || !autoBackupOn) return;
+    var wait = autoBackupDelay;
+    final last = _lastAutoWrite;
+    if (last != null) {
+      final gap = autoBackupMinGap - now().difference(last);
+      if (gap > wait) wait = gap;
+    }
+    _autoTimer = Timer(wait, () {
+      _autoTimer = null;
+      unawaited(runAutoBackup());
+    });
+  }
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    _autoBackupPoke();
+  }
+
   /// Everything worth keeping, in a form [restoreBackup] reads back. Encrypted by the caller.
   Map<String, Object?> buildBackup() => {
         'format': 'skyband-backup',
@@ -1902,7 +2081,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     for (final e in p.entries) {
       if (merged.contains(e.key)) continue;
       final v = Store.untyped(e.value);
-      if (v == null || !e.key.startsWith('skyband_') || Store.deviceOnly.contains(e.key)) continue;
+      if (v == null || !e.key.startsWith('skyband_') || Store.isDeviceOnly(e.key)) continue;
       await store.putRaw(e.key, v);
       settings++;
     }
@@ -1973,7 +2152,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
   void dispose() {
     _disposed = true;
     _captionSeq++;
-    for (final t in [_stallTimer, _sleepTimer, _tourTimer, _statsTimer, _npTimer, _alarmTimer, _watchdog]) {
+    for (final t in [_stallTimer, _sleepTimer, _tourTimer, _statsTimer, _npTimer, _alarmTimer, _watchdog, _autoTimer]) {
       t?.cancel();
     }
     for (final s in _subs) {

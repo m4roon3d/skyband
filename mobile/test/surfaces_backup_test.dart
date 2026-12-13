@@ -266,4 +266,127 @@ void main() {
     expect(stationInitials('FM Gold'), 'FG');
     expect(stationInitials('...'), '♪');
   });
+
+  group('automatic backup', () {
+    Future<(AppState, FakeDevice, DateTime Function(), void Function(DateTime))> make() async {
+      var t = DateTime(2026, 12, 13, 21);
+      final device = FakeDevice();
+      final a = AppState(api: FakeApi(), player: FakePlayer(), store: await memoryStore(), device: device, backupCodec: codec, clock: () => t);
+      await a.init();
+      return (a, device, () => t, (DateTime v) => t = v);
+    }
+
+    const folder = 'content://tree/Documents';
+
+    test('turning it on writes the backup and a dated copy that open with the passphrase', () async {
+      final (a, device, _, _) = await make();
+      a.toggleFavorite(st('fav1'));
+      expect(await a.enableAutoBackup('correct horse'), isTrue);
+      expect(a.autoBackupOn, isTrue);
+      expect(a.autoBackupFolderName, 'Documents');
+      expect(a.autoBackupProblem, isNull);
+      expect(a.autoBackupAt, DateTime(2026, 12, 13, 21));
+      expect(a.lastBackup, DateTime(2026, 12, 13, 21));
+      final files = device.folders[folder]!;
+      expect(files.keys, containsAll(['skyband-backup.skyband', 'skyband-auto-2026-12-13.skyband']));
+      final back = await codec.decrypt(files['skyband-backup.skyband']!, 'correct horse');
+      final prefs = back['prefs']! as Map<String, Object?>;
+      expect(Store.parseStations(Store.untyped(prefs['skyband_favorites'])).map((s) => s.id), ['fav1']);
+      expect(prefs.keys.where((k) => k.startsWith('skyband_auto_backup')), isEmpty, reason: 'folder settings stay on this phone');
+      // Only the stretched key is kept, never the passphrase.
+      expect(device.secrets.values.single, isNot(contains('correct horse')));
+      a.dispose();
+    });
+
+    test('writes only when something changed, or once a new day starts', () async {
+      final (a, device, now, setNow) = await make();
+      await a.enableAutoBackup('correct horse');
+      final w = device.writes;
+      expect(await a.runAutoBackup(), isFalse, reason: 'nothing changed');
+      expect(device.writes, w);
+      a.toggleFavorite(st('fav9'));
+      expect(await a.runAutoBackup(), isTrue);
+      setNow(now().add(const Duration(days: 1)));
+      expect(await a.runAutoBackup(), isTrue, reason: 'a new day writes the daily copy');
+      expect(device.folders[folder]!.keys, contains('skyband-auto-2026-12-14.skyband'));
+      a.dispose();
+    });
+
+    test('keeps the newest 3 daily copies and leaves other files alone', () async {
+      final (a, device, now, setNow) = await make();
+      await a.enableAutoBackup('correct horse');
+      device.folders[folder]!['skyband-backup-2026-12-01.skyband'] = Uint8List(1); // a manual backup
+      device.folders[folder]!['notes.txt'] = Uint8List(1);
+      for (var i = 0; i < 5; i++) {
+        setNow(now().add(const Duration(days: 1)));
+        await a.runAutoBackup();
+      }
+      final dated = device.folders[folder]!.keys.where((k) => k.startsWith('skyband-auto-')).toList()..sort();
+      expect(dated, ['skyband-auto-2026-12-16.skyband', 'skyband-auto-2026-12-17.skyband', 'skyband-auto-2026-12-18.skyband']);
+      expect(device.folders[folder]!.keys, containsAll(['skyband-backup.skyband', 'skyband-backup-2026-12-01.skyband', 'notes.txt']));
+      a.dispose();
+    });
+
+    test('a folder that went away is reported, and the next good backup clears it', () async {
+      final (a, device, _, _) = await make();
+      await a.enableAutoBackup('correct horse');
+      device.folderReachable = false;
+      expect(await a.runAutoBackup(force: true), isFalse);
+      expect(a.autoBackupProblem, contains('Pick the folder again'));
+      device.folderReachable = true;
+      expect(await a.runAutoBackup(), isTrue, reason: 'a pending problem retries even with no changes');
+      expect(a.autoBackupProblem, isNull);
+      a.dispose();
+    });
+
+    test('a missing key asks for the passphrase again', () async {
+      final (a, device, _, _) = await make();
+      await a.enableAutoBackup('correct horse');
+      device.secrets.clear(); // e.g. settings restored by Android onto a new phone
+      expect(await a.runAutoBackup(force: true), isFalse);
+      expect(a.autoBackupProblem, contains('passphrase again'));
+      a.dispose();
+    });
+
+    test('cancelling the folder picker leaves it off; turning it off keeps the files', () async {
+      final (a, device, _, _) = await make();
+      device.folderToPick = null;
+      expect(await a.enableAutoBackup('correct horse'), isFalse);
+      expect(a.autoBackupOn, isFalse);
+      device.folderToPick = (uri: folder, name: 'Documents');
+      await a.enableAutoBackup('correct horse');
+      await a.disableAutoBackup();
+      expect(a.autoBackupOn, isFalse);
+      expect(a.autoBackupAt, isNull);
+      expect(device.secrets, isEmpty);
+      expect(device.released, [folder]);
+      expect(device.folders[folder]!.keys, contains('skyband-backup.skyband'));
+      a.dispose();
+    });
+
+    test('changing the folder moves backups there and lets go of the old one', () async {
+      final (a, device, _, _) = await make();
+      await a.enableAutoBackup('correct horse');
+      device.folderToPick = (uri: 'content://tree/Sync', name: 'Sync');
+      expect(await a.changeAutoBackupFolder(), isTrue);
+      expect(a.autoBackupFolderName, 'Sync');
+      expect(device.released, [folder]);
+      expect(device.folders['content://tree/Sync']!.keys, contains('skyband-backup.skyband'));
+      a.dispose();
+    });
+
+    test('a restore never brings in another phone\'s backup folder', () async {
+      final (a, _, _, _) = await make();
+      await a.restoreBackup({
+        'format': 'skyband-backup',
+        'prefs': {
+          'skyband_auto_backup_folder': {'t': 's', 'v': 'content://elsewhere'},
+          'skyband_theme': {'t': 's', 'v': 'dial'},
+        },
+      });
+      expect(a.autoBackupOn, isFalse);
+      expect(a.themeId, 'dial');
+      a.dispose();
+    });
+  });
 }

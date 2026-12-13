@@ -84,6 +84,34 @@ abstract class DeviceBridge {
 
   /// Opens the system file picker. Null when cancelled.
   Future<Uint8List?> openFile();
+
+  // ---- automatic backups: a folder picked once, written to in the background
+  /// Opens the system folder picker and keeps write access. Null when cancelled.
+  Future<({String uri, String name})?> pickBackupFolder();
+
+  /// Whether skyband can still write to [folder].
+  Future<bool> folderAvailable(String folder);
+
+  /// File names in [folder].
+  Future<List<String>> listFolder(String folder);
+
+  /// Writes [name] in [folder], replacing a file of that name. Throws when it can't.
+  Future<void> writeToFolder(String folder, String name, Uint8List bytes);
+
+  /// Reads [name] from [folder]; null when there's no such file.
+  Future<Uint8List?> readFromFolder(String folder, String name);
+
+  /// Deletes [name] from [folder] (nothing happens if it isn't there).
+  Future<void> deleteFromFolder(String folder, String name);
+
+  /// Gives up access to [folder].
+  Future<void> releaseFolder(String folder);
+
+  /// A small secret kept on this phone only, sealed by the Android Keystore. Null when unset.
+  Future<String?> getSecret(String name);
+
+  /// Stores (or with null, deletes) a secret.
+  Future<void> putSecret(String name, String? value);
 }
 
 class MethodChannelDeviceBridge implements DeviceBridge {
@@ -180,4 +208,56 @@ class MethodChannelDeviceBridge implements DeviceBridge {
 
   @override
   Future<Uint8List?> openFile() => _files.invokeMethod<Uint8List>('open');
+
+  @override
+  Future<({String uri, String name})?> pickBackupFolder() async {
+    final m = await _files.invokeMapMethod<String, Object?>('pickFolder');
+    final uri = m?['uri'];
+    if (uri is! String || uri.isEmpty) return null;
+    return (uri: uri, name: '${m?['name'] ?? 'Backup folder'}');
+  }
+
+  @override
+  Future<bool> folderAvailable(String folder) async {
+    try {
+      return await _files.invokeMethod<bool>('folderAvailable', {'folder': folder}) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<List<String>> listFolder(String folder) async =>
+      (await _files.invokeListMethod<String>('listFolder', {'folder': folder})) ?? const [];
+
+  @override
+  Future<void> writeToFolder(String folder, String name, Uint8List bytes) =>
+      _files.invokeMethod<bool>('writeToFolder', {'folder': folder, 'name': name, 'bytes': bytes});
+
+  @override
+  Future<Uint8List?> readFromFolder(String folder, String name) =>
+      _files.invokeMethod<Uint8List>('readFromFolder', {'folder': folder, 'name': name});
+
+  @override
+  Future<void> deleteFromFolder(String folder, String name) =>
+      _files.invokeMethod<bool>('deleteFromFolder', {'folder': folder, 'name': name});
+
+  @override
+  Future<void> releaseFolder(String folder) async {
+    try {
+      await _files.invokeMethod<bool>('releaseFolder', {'folder': folder});
+    } catch (_) {}
+  }
+
+  @override
+  Future<String?> getSecret(String name) async {
+    try {
+      return await _files.invokeMethod<String>('getSecret', {'name': name});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> putSecret(String name, String? value) => _files.invokeMethod<bool>('putSecret', {'name': name, 'value': value});
 }

@@ -217,6 +217,49 @@ class FakeDevice implements DeviceBridge {
 
   @override
   Future<Uint8List?> openFile() async => toOpen;
+
+  // ---- automatic backups: an in-memory folder and secret store
+  ({String uri, String name})? folderToPick = (uri: 'content://tree/Documents', name: 'Documents');
+  final folders = <String, Map<String, Uint8List>>{};
+  final released = <String>[];
+  final secrets = <String, String>{};
+  bool folderReachable = true;
+  int writes = 0;
+
+  @override
+  Future<({String uri, String name})?> pickBackupFolder() async {
+    final f = folderToPick;
+    if (f != null) folders.putIfAbsent(f.uri, () => {});
+    return f;
+  }
+
+  @override
+  Future<bool> folderAvailable(String folder) async => folderReachable && folders.containsKey(folder);
+
+  @override
+  Future<List<String>> listFolder(String folder) async => folders[folder]?.keys.toList() ?? const [];
+
+  @override
+  Future<void> writeToFolder(String folder, String name, Uint8List bytes) async {
+    if (!folderReachable) throw Exception('gone');
+    (folders[folder] ??= {})[name] = bytes;
+    writes++;
+  }
+
+  @override
+  Future<Uint8List?> readFromFolder(String folder, String name) async => folders[folder]?[name];
+
+  @override
+  Future<void> deleteFromFolder(String folder, String name) async => folders[folder]?.remove(name);
+
+  @override
+  Future<void> releaseFolder(String folder) async => released.add(folder);
+
+  @override
+  Future<String?> getSecret(String name) async => secrets[name];
+
+  @override
+  Future<void> putSecret(String name, String? value) async => value == null ? secrets.remove(name) : secrets[name] = value;
 }
 
 class FakeSession implements SessionSink {

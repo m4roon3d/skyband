@@ -12,6 +12,15 @@ String _date(DateTime d) {
   return '${d.day} ${m[d.month - 1]} ${d.year}, ${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
 }
 
+/// "just now", "5 min ago", "3 h ago", else the date.
+String ago(DateTime t, DateTime now) {
+  final d = now.difference(t);
+  if (d.inMinutes < 1) return 'just now';
+  if (d.inMinutes < 60) return '${d.inMinutes} min ago';
+  if (d.inHours < 24) return '${d.inHours} h ago';
+  return _date(t);
+}
+
 /// Encrypted backup: save everything to a file only your passphrase opens, and restore it on any phone.
 class BackupScreen extends StatefulWidget {
   const BackupScreen({super.key, this.codec = const BackupCodec()});
@@ -58,6 +67,103 @@ class _BackupScreenState extends State<BackupScreen> {
       }
     });
   }
+
+  Future<void> _toggleAuto(bool on) async {
+    final app = AppScope.read(context);
+    if (!on) {
+      await _run('Turning off…', app.disableAutoBackup);
+      _say('Automatic backups are off. Files already in the folder stay there.');
+      return;
+    }
+    if (app.device == null) {
+      _say('Automatic backups aren’t available on this device');
+      return;
+    }
+    final pass = await askPassphrase(context, confirm: true);
+    if (pass == null || !mounted) return;
+    await _run('Setting up…', () async {
+      if (!await app.enableAutoBackup(pass)) return;
+      _say(app.autoBackupProblem ?? 'Automatic backups are on');
+    });
+  }
+
+  Future<void> _autoNow() => _run('Backing up…', () async {
+        final app = AppScope.read(context);
+        await app.runAutoBackup(force: true);
+        _say(app.autoBackupProblem ?? 'Backup updated');
+      });
+
+  Future<void> _autoFolder() => _run('Choosing a folder…', () async {
+        final app = AppScope.read(context);
+        if (await app.changeAutoBackupFolder()) _say(app.autoBackupProblem ?? 'Backups now go to ${app.autoBackupFolderName}');
+      });
+
+  Widget _autoCard(AppState app) {
+    final p = app.palette;
+    final on = app.autoBackupOn;
+    final problem = app.autoBackupProblem;
+    final at = app.autoBackupAt;
+    final status = !on
+        ? null
+        : app.autoBackupBusy
+            ? 'Backing up…'
+            : problem ?? (at == null ? 'Waiting for the first backup' : 'Updated ${ago(at, app.now())}');
+    return Container(
+      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: on ? p.accent2.withValues(alpha: 0.5) : p.line)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SwitchListTile(
+          key: const Key('auto-backup-switch'),
+          value: on,
+          activeThumbColor: p.onAccent,
+          activeTrackColor: p.accent2,
+          contentPadding: const EdgeInsets.fromLTRB(16, 4, 10, 4),
+          secondary: Icon(on ? Icons.cloud_sync_rounded : Icons.cloud_off_rounded, color: on ? p.accent2 : p.muted),
+          title: Text('Back up automatically', style: TextStyle(fontWeight: FontWeight.w700, color: p.text)),
+          subtitle: Text(
+            on
+                ? 'Keeps $autoName up to date in ${app.autoBackupFolderName ?? 'your folder'}, a minute after changes, plus ${AppState.autoBackupCopies} daily copies'
+                : 'Pick a folder once (like Documents). The backup there stays up to date and survives reinstalling the app.',
+            style: TextStyle(fontSize: 12, height: 1.3, color: p.muted),
+          ),
+          onChanged: _busy == null ? _toggleAuto : null,
+        ),
+        if (on) ...[
+          Divider(height: 1, color: p.line),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+            child: Row(children: [
+              Icon(problem != null ? Icons.error_outline_rounded : Icons.check_circle_rounded, size: 18, color: problem != null ? p.rose : p.accent2),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(status!, key: const Key('auto-backup-status'), style: TextStyle(fontSize: 12.5, color: problem != null ? p.rose : p.soft)),
+              ),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            child: Wrap(spacing: 4, children: [
+              TextButton.icon(
+                key: const Key('auto-backup-now'),
+                onPressed: _busy == null ? _autoNow : null,
+                icon: const Icon(Icons.sync_rounded, size: 18),
+                label: const Text('Back up now'),
+                style: TextButton.styleFrom(foregroundColor: p.accent, minimumSize: const Size(0, 44)),
+              ),
+              TextButton.icon(
+                key: const Key('auto-backup-folder'),
+                onPressed: _busy == null ? _autoFolder : null,
+                icon: const Icon(Icons.folder_open_rounded, size: 18),
+                label: const Text('Change folder'),
+                style: TextButton.styleFrom(foregroundColor: p.accent, minimumSize: const Size(0, 44)),
+              ),
+            ]),
+          ),
+        ],
+      ]),
+    );
+  }
+
+  static const autoName = AppState.autoBackupFile;
 
   Future<void> _restore() async {
     final app = AppScope.read(context);
@@ -153,6 +259,8 @@ class _BackupScreenState extends State<BackupScreen> {
               ),
             ]),
           ),
+          const SizedBox(height: 14),
+          _autoCard(app),
           const SizedBox(height: 14),
           Text('WHAT’S INCLUDED', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 0.8, color: p.muted)),
           item(Icons.favorite, 'Saved stations', '${app.favorites.length} saved'),

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:skyband/app.dart';
 import 'package:skyband/services/player.dart';
+import 'package:skyband/services/backup.dart';
 import 'package:skyband/state/app_state.dart';
 
 import 'fakes.dart';
@@ -219,6 +220,56 @@ void main() {
     await tester.tap(find.byKey(const Key('pass-ok')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('pass-error')), findsOneWidget);
+  });
+
+  testWidgets('Automatic backup: status, a change written a minute later, back up now, turn off', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final device = FakeDevice();
+    var t = DateTime(2026, 12, 13, 21);
+    final state = AppState(
+      api: FakeApi(),
+      player: FakePlayer(),
+      store: await memoryStore(),
+      device: device,
+      backupCodec: const BackupCodec(iterations: 2000),
+      clock: () => t,
+    );
+    await tester.pumpWidget(SkybandApp(state: state, showMap: false));
+    await state.init();
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => state.enableAutoBackup('correct horse'));
+    // The follow-up check enableAutoBackup scheduled ran on the real clock; this swaps it for the test clock.
+    expect(await state.runAutoBackup(), isFalse);
+    await tester.tap(find.text('Library'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open-backup-library')));
+    await tester.pumpAndSettle();
+    expect(find.text('Back up automatically'), findsOneWidget);
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('auto-backup-switch'))).value, isTrue);
+    expect(find.text('Updated just now'), findsOneWidget);
+
+    // A change is written about a minute later (no sooner than 10 min after the last write).
+    final before = device.writes;
+    state.toggleFavorite(st('later'));
+    await tester.pump(const Duration(seconds: 30));
+    expect(device.writes, before);
+    t = t.add(const Duration(minutes: 11));
+    await tester.pump(const Duration(minutes: 10));
+    await tester.pumpAndSettle();
+    expect(device.writes, greaterThan(before));
+
+    await tester.tap(find.byKey(const Key('auto-backup-now')));
+    await tester.pumpAndSettle();
+    expect(find.text('Backup updated'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('auto-backup-switch')));
+    await tester.pumpAndSettle();
+    expect(state.autoBackupOn, isFalse);
+    expect(find.byKey(const Key('auto-backup-status')), findsNothing);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('the drawn globe and flat map animate a move without errors', (tester) async {
