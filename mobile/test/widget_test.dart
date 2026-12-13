@@ -73,15 +73,21 @@ void main() {
     await tester.tap(find.byKey(const Key('mini-player')));
     await tester.pumpAndSettle();
     final art = find.byKey(const Key('art-swipe'));
+    Future<void> settle() async {
+      await tester.pump(const Duration(milliseconds: 300)); // the cover springs back
+      player.status.add(PlayerStatus.playing);
+      await tester.pump();
+    }
+
     await tester.drag(art, const Offset(-200, 0));
-    await tester.pumpAndSettle();
     expect(player.log.last, 'next');
+    await settle();
     await tester.drag(art, const Offset(200, 0));
-    await tester.pumpAndSettle();
     expect(player.log.last, 'previous');
+    await settle();
     final before = player.log.length;
     await tester.timedDrag(art, const Offset(-30, 0), const Duration(milliseconds: 600));
-    await tester.pumpAndSettle();
+    await settle();
     expect(player.log.length, before, reason: 'too short to count');
     await stopPlayback(tester, player);
   });
