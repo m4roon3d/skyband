@@ -108,8 +108,13 @@ class _BackupScreenState extends State<BackupScreen> {
         : app.autoBackupBusy
             ? 'Backing up…'
             : problem ?? (at == null ? 'Waiting for the first backup' : 'Updated ${ago(at, app.now())}');
-    return Container(
-      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: on ? p.accent2.withValues(alpha: 0.5) : p.line)),
+    return Material(
+      color: p.surface,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: on ? p.accent2.withValues(alpha: 0.5) : p.line),
+      ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         SwitchListTile(
           key: const Key('auto-backup-switch'),
