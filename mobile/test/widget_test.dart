@@ -162,7 +162,7 @@ void main() {
     expect(gallery, findsOneWidget);
     expect(tester.widget<ListView>(gallery).scrollDirection, Axis.horizontal);
     for (final id in ['onyx', 'mist', 'dial', 'graphite', 'midnight']) {
-      await tester.scrollUntilVisible(find.byKey(Key('theme-$id')), 120, scrollable: find.descendant(of: gallery, matching: find.byType(Scrollable)));
+      await tester.scrollUntilVisible(find.byKey(Key('theme-$id')), 120, scrollable: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.right));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(Key('theme-$id')));
       await tester.pumpAndSettle();
