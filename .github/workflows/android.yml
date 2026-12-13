@@ -48,7 +48,7 @@ jobs:
         run: flutter test --tags screens --run-skipped --update-goldens test/screens || true
       - name: TEMP print appearance screens
         if: always()
-        run: for f in test/screens/out/8-*.png test/screens/out/4-*.png; do echo "BEGINPNG $f"; base64 -w 0 "$f"; echo; echo "ENDPNG"; done
+        run: for f in test/screens/out/8-*.png; do echo "BEGINPNG $f"; base64 -w 76 "$f"; echo "ENDPNG"; done
       - name: TEMP upload screens
         if: always()
         uses: actions/upload-artifact@v4
