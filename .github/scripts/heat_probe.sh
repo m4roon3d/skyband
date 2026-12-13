@@ -15,6 +15,7 @@ sample() {
   adb shell top -b -n 1 -H -p "$PID" -s 9 | sed -n 6,16p
 }
 for i in 1 2 3; do sleep 25; sample "foreground, map screen #$i"; done
+echo "==== gfx"; adb shell dumpsys gfxinfo io.github.m4roon3d.skyband | grep -i "Total frames rendered\|Janky" | head -3
 adb shell input keyevent KEYCODE_HOME
 for i in 1 2 3; do sleep 25; sample "background (home) #$i"; done
 adb shell input keyevent KEYCODE_SLEEP

@@ -22,8 +22,7 @@ import 'package:skyband/services/surfaces.dart';
 import 'package:skyband/state/app_state.dart';
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('heat probe', (tester) async {
     final t0 = DateTime.now();
