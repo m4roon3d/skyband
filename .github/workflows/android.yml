@@ -45,7 +45,7 @@ jobs:
         run: flutter test
       - name: TEMP render screens
         if: always()
-        run: flutter test --tags screens --update-goldens test/screens || true
+        run: flutter test --tags screens --run-skipped --update-goldens test/screens || true
       - name: TEMP upload screens
         if: always()
         uses: actions/upload-artifact@v4
