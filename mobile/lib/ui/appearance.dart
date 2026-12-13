@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../geo/projection.dart';
@@ -47,19 +48,8 @@ class AppearanceScreen extends StatelessWidget {
       backgroundColor: p.bg,
       appBar: AppBar(title: Text('Settings', style: TextStyle(fontWeight: FontWeight.w800, color: p.text)), backgroundColor: p.bg, foregroundColor: p.text),
       body: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
-        label('Theme'),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: GridView.count(
-            crossAxisCount: 2,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.05,
-            children: [for (final t in palettes) _ThemeCard(theme: t, selected: !app.followSun && app.themeId == t.id)],
-          ),
-        ),
+        label('Theme · ${palettes.length} looks, swipe for more'),
+        const ThemeGallery(),
         const SizedBox(height: 10),
         switchRow('Follow day and night', 'Daylight from 6 AM to 6 PM on your phone’s clock, Midnight after', app.followSun,
             (v) => AppScope.read(context).setFollowSun(v),
@@ -136,75 +126,222 @@ class AppearanceScreen extends StatelessWidget {
   }
 }
 
+/// The theme picker: one sideways-scrolling row of live previews, each card drawn in its own theme's colours.
+class ThemeGallery extends StatefulWidget {
+  const ThemeGallery({super.key});
+
+  static const double cardWidth = 150;
+  static const double gap = 12;
+
+  @override
+  State<ThemeGallery> createState() => _ThemeGalleryState();
+}
+
+class _ThemeGalleryState extends State<ThemeGallery> {
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    // Open with the current theme in view.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final app = AppScope.read(context);
+      final i = palettes.indexWhere((t) => t.id == app.palette.id);
+      if (i <= 0) return;
+      final target = i * (ThemeGallery.cardWidth + ThemeGallery.gap) - 40;
+      _scroll.jumpTo(target.clamp(0.0, _scroll.position.maxScrollExtent));
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    return SizedBox(
+      height: 236,
+      child: ListView.separated(
+        key: const Key('theme-gallery'),
+        controller: _scroll,
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+        clipBehavior: Clip.none,
+        itemCount: palettes.length,
+        separatorBuilder: (_, __) => const SizedBox(width: ThemeGallery.gap),
+        itemBuilder: (_, i) {
+          final t = palettes[i];
+          return _ThemeCard(theme: t, selected: !app.followSun && app.themeId == t.id, live: app.followSun && app.palette.id == t.id);
+        },
+      ),
+    );
+  }
+}
+
 class _ThemeCard extends StatelessWidget {
-  const _ThemeCard({required this.theme, required this.selected});
+  const _ThemeCard({required this.theme, required this.selected, required this.live});
 
   final SkyPalette theme;
   final bool selected;
+
+  /// Shown right now by Follow day and night.
+  final bool live;
 
   @override
   Widget build(BuildContext context) {
     final p = context.sky;
     final t = theme;
+    final ring = selected ? t.accent : (live ? t.accent.withValues(alpha: 0.6) : p.line);
     return Semantics(
       selected: selected,
       button: true,
-      label: '${t.name} theme',
-      child: Material(
-        color: p.surface,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: selected ? p.accent : p.line, width: selected ? 2 : 1)),
-        child: InkWell(
-          key: Key('theme-${t.id}'),
-          onTap: () => AppScope.read(context).setTheme(t.id),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Expanded(
-              child: Stack(children: [
-                Positioned.fill(child: CustomPaint(painter: _MiniGlobe(t))),
-                Positioned(
-                  left: 10,
-                  bottom: 8,
-                  child: Row(children: [
-                    Container(width: 26, height: 8, decoration: BoxDecoration(color: t.accent, borderRadius: BorderRadius.circular(4))),
-                    const SizedBox(width: 5),
-                    Container(width: 14, height: 8, decoration: BoxDecoration(color: t.accent2, borderRadius: BorderRadius.circular(4))),
+      label: '${t.name} theme, ${t.isDark ? 'dark' : 'light'}. ${t.blurb}',
+      child: AnimatedScale(
+        scale: selected ? 1 : 0.95,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutBack,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          width: ThemeGallery.cardWidth,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: ring, width: selected ? 2.5 : 1),
+            boxShadow: [
+              if (selected) BoxShadow(color: t.accent.withValues(alpha: p.isDark ? 0.45 : 0.35), blurRadius: 22, spreadRadius: 1, offset: const Offset(0, 6)),
+              if (!selected) BoxShadow(color: Colors.black.withValues(alpha: p.isDark ? 0.35 : 0.08), blurRadius: 12, offset: const Offset(0, 4)),
+            ],
+          ),
+          child: Material(
+            color: t.surface,
+            clipBehavior: Clip.antiAlias,
+            borderRadius: BorderRadius.circular(selected ? 21.5 : 23),
+            child: InkWell(
+              key: Key('theme-${t.id}'),
+              splashColor: t.accent.withValues(alpha: 0.2),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                AppScope.read(context).setTheme(t.id);
+              },
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(
+                  child: Stack(children: [
+                    Positioned.fill(child: CustomPaint(painter: _MiniScene(t))),
+                    Positioned(left: 9, top: 9, child: _Badge(t, live: live)),
+                    if (selected)
+                      Positioned(
+                        right: 9,
+                        top: 9,
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(color: t.accent, shape: BoxShape.circle, border: Border.all(color: t.surface, width: 2)),
+                          child: Icon(Icons.check, size: 14, color: t.onAccent),
+                        ),
+                      ),
+                    // A tiny World Tour pill, so the accent is seen the way the app uses it.
+                    Positioned(
+                      left: 10,
+                      bottom: 10,
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(3, 3, 9, 3),
+                        decoration: BoxDecoration(
+                          color: t.accent,
+                          borderRadius: BorderRadius.circular(12),
+                          boxShadow: [BoxShadow(color: t.accent.withValues(alpha: 0.4), blurRadius: 8)],
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Container(
+                            width: 16,
+                            height: 16,
+                            decoration: BoxDecoration(color: t.onAccent, shape: BoxShape.circle),
+                            child: Icon(Icons.play_arrow_rounded, size: 12, color: t.accent),
+                          ),
+                          const SizedBox(width: 5),
+                          Text('Tour', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: t.onAccent)),
+                        ]),
+                      ),
+                    ),
                   ]),
                 ),
-                if (selected)
-                  Positioned(
-                    right: 8,
-                    top: 8,
-                    child: CircleAvatar(radius: 12, backgroundColor: p.accent, child: Icon(Icons.check, size: 15, color: p.onAccent)),
-                  ),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(12, 9, 12, 11),
+                  decoration: BoxDecoration(border: Border(top: BorderSide(color: t.lineStrong))),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Expanded(
+                        child: Text(t.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: t.text)),
+                      ),
+                      for (final c in [t.accent, t.accent2, t.gold, t.sky])
+                        Container(
+                          width: 9,
+                          height: 9,
+                          margin: const EdgeInsets.only(left: 3),
+                          decoration: BoxDecoration(color: c, shape: BoxShape.circle, border: Border.all(color: t.line)),
+                        ),
+                    ]),
+                    const SizedBox(height: 2),
+                    Text(t.blurb, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: t.muted, height: 1.25)),
+                  ]),
+                ),
               ]),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(11, 8, 11, 10),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(t.name, style: TextStyle(fontWeight: FontWeight.w700, color: p.text)),
-                Text(t.blurb, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: p.muted, height: 1.25)),
-              ]),
-            ),
-          ]),
+          ),
         ),
       ),
     );
   }
 }
 
-/// A small static globe in the theme's own colours, for the theme cards.
-class _MiniGlobe extends CustomPainter {
-  _MiniGlobe(this.t);
+class _Badge extends StatelessWidget {
+  const _Badge(this.t, {required this.live});
   final SkyPalette t;
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = t.text;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(color: t.surface.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(10), border: Border.all(color: t.line)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(t.isDark ? Icons.dark_mode_rounded : Icons.light_mode_rounded, size: 11, color: t.gold),
+        const SizedBox(width: 4),
+        Text(live ? 'Now' : (t.isDark ? 'Dark' : 'Light'), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: fg)),
+      ]),
+    );
+  }
+}
+
+/// A small evening globe in the theme's own colours: stars, ocean, land, the night edge and home.
+class _MiniScene extends CustomPainter {
+  _MiniScene(this.t);
+  final SkyPalette t;
+
+  static final List<Offset> _stars = () {
+    final r = math.Random(11);
+    return [for (var i = 0; i < 26; i++) Offset(r.nextDouble(), r.nextDouble() * 0.55)];
+  }();
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = t.bg);
-    final r = size.width * 0.62;
-    final c = Offset(size.width * 0.55, size.height * 0.95);
-    final o = Orthographic(lng0: 78, lat0: 14, radius: r, center: c);
+    if (t.stars) {
+      final sp = Paint()..color = t.text.withValues(alpha: 0.45);
+      for (var i = 0; i < _stars.length; i++) {
+        canvas.drawCircle(Offset(_stars[i].dx * size.width, _stars[i].dy * size.height), i % 4 == 0 ? 0.9 : 0.5, sp);
+      }
+    }
+    final r = size.width * 0.66;
+    final c = Offset(size.width * 0.56, size.height * 1.02);
     final sphere = Rect.fromCircle(center: c, radius: r);
-    canvas.drawCircle(c, r, Paint()..shader = RadialGradient(colors: [t.ocean1, t.ocean2]).createShader(sphere));
+    // Soft accent halo behind the globe.
+    canvas.drawCircle(c, r + 10, Paint()..color = t.accent.withValues(alpha: t.isDark ? 0.10 : 0.07)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10));
+    final o = Orthographic(lng0: 74, lat0: 14, radius: r, center: c);
+    canvas.drawCircle(c, r, Paint()..shader = RadialGradient(center: const Alignment(-0.3, -0.4), colors: [t.ocean1, t.ocean2]).createShader(sphere));
     canvas.save();
     canvas.clipPath(Path()..addOval(sphere));
     final land = Path();
@@ -224,11 +361,23 @@ class _MiniGlobe extends CustomPainter {
       land.close();
     }
     canvas.drawPath(land, Paint()..color = t.land);
-    final dot = o.project(77.6, 12.97);
-    canvas.drawCircle(dot, math.max(3, r * 0.04), Paint()..color = t.accent);
+    canvas.drawPath(land, Paint()
+      ..color = t.rim.withValues(alpha: 0.7)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.5);
+    // Early evening in India: the night edge crossing Asia.
+    final night = o.nightPath(-23, -3);
+    if (night != null) canvas.drawPath(night, Paint()..color = t.night.withValues(alpha: t.nightOpacity));
+    final home = o.project(77.6, 12.97);
+    canvas.drawCircle(home, 9, Paint()..color = t.accent.withValues(alpha: 0.25));
+    canvas.drawCircle(home, 4, Paint()..color = t.accent);
     canvas.restore();
+    canvas.drawCircle(c, r, Paint()
+      ..color = t.rim
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1);
   }
 
   @override
-  bool shouldRepaint(covariant _MiniGlobe old) => old.t != t;
+  bool shouldRepaint(covariant _MiniScene old) => old.t != t;
 }
