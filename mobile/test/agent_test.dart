@@ -431,6 +431,25 @@ void main() {
       s.dispose();
     });
 
+    test('captions pause while skyband is in the background, and pick up again on return', () async {
+      final ai = FakeAi(reply: '{"speech":true,"language":"Persian","english":"Hello"}');
+      final sampler = CountingSampler();
+      final s = await make(ai: ai, sampler: sampler);
+      await s.playFrom(s.stations, s.stations.first);
+      player.status.add(PlayerStatus.playing);
+      await flush();
+      s.setForeground(false);
+      s.setTranslate(true);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(sampler.calls, 0, reason: 'no stream copy or Gemini call while nobody can read it');
+      expect(s.translating, isTrue);
+      s.setForeground(true);
+      await Future<void>.delayed(const Duration(milliseconds: 2100));
+      expect(sampler.calls, greaterThan(0));
+      s.setTranslate(false);
+      s.dispose();
+    });
+
     test('captions need a model that hears audio', () async {
       final s = await make(ai: FakeAi(audio: false), sampler: CountingSampler());
       expect(s.canTranslate, isFalse);

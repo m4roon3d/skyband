@@ -64,6 +64,35 @@ void main() {
     await stopPlayback(tester, player);
   });
 
+  testWidgets('swiping the cover changes station; a small drag doesn’t', (tester) async {
+    final (_, player) = await pumpApp(tester);
+    await tester.tap(find.text('Station b'));
+    await tester.pump();
+    player.status.add(PlayerStatus.playing);
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('mini-player')));
+    await tester.pumpAndSettle();
+    final art = find.byKey(const Key('art-swipe'));
+    Future<void> settle() async {
+      await tester.pump(); // starts the spring-back
+      await tester.pump(const Duration(milliseconds: 300)); // the cover is back in place
+      player.status.add(PlayerStatus.playing);
+      await tester.pump();
+    }
+
+    await tester.drag(art, const Offset(-200, 0));
+    expect(player.log.last, 'next');
+    await settle();
+    await tester.drag(art, const Offset(200, 0));
+    expect(player.log.last, 'previous');
+    await settle();
+    final before = player.log.length;
+    await tester.timedDrag(art, const Offset(-30, 0), const Duration(milliseconds: 600));
+    await settle();
+    expect(player.log.length, before, reason: 'too short to count');
+    await stopPlayback(tester, player);
+  });
+
   testWidgets('World Tour: card with countdown, Next stop, End tour', (tester) async {
     final (state, player) = await pumpApp(tester);
     await tester.tap(find.byKey(const Key('start-tour')));

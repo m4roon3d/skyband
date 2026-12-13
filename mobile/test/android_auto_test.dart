@@ -1,5 +1,6 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:skyband/services/ambient.dart';
 import 'package:skyband/services/media_session.dart';
 import 'package:skyband/services/player.dart';
 import 'package:skyband/state/app_state.dart';
@@ -69,5 +70,19 @@ void main() {
     await h.playFromSearch('');
     expect(player.log.last, 'play');
     s.dispose();
+  });
+
+  test('swiping skyband away from recents stops it, even while playing', () async {
+    final (s, player, h) = await setUp();
+    h.onCommand = s.handleRemote;
+    await s.playFrom(s.stations, s.stations.first);
+    player.status.add(PlayerStatus.playing);
+    await flush();
+    s.setAmbient(AmbientLayer.values.first, 0.5);
+    s.setSleepTimer(const Duration(minutes: 30));
+    await h.onTaskRemoved();
+    expect(player.log.last, 'stop');
+    expect(s.ambientOn, isFalse);
+    expect(s.sleepAt, isNull);
   });
 }
