@@ -78,6 +78,8 @@ Future<void> main() async {
   };
   SurfaceSync(app: state, session: handler, device: device, art: CanvasArtMaker()).start();
   runApp(SkybandApp(state: state));
+  // Background work that only matters on screen (captions) pauses when skyband isn't visible.
+  AppLifecycleListener(onStateChange: (s) => state.setForeground(s == AppLifecycleState.resumed || s == AppLifecycleState.inactive));
   unawaited(state.init());
 }
 

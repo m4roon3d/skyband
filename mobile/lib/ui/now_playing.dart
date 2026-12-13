@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -55,6 +56,10 @@ class NowPlayingScreen extends StatelessWidget {
             ]),
             const SizedBox(height: 8),
             Center(
+              child: SwipeStations(
+              key: const Key('art-swipe'),
+              onNext: () => AppScope.read(context).next(),
+              onPrevious: () => AppScope.read(context).previous(),
               child: Container(
                 width: 210,
                 height: 210,
@@ -79,6 +84,7 @@ class NowPlayingScreen extends StatelessWidget {
                           errorBuilder: (_, _, _) => Icon(Icons.radio, size: 92, color: p.accent),
                         ),
                 ),
+              ),
               ),
             ),
             const SizedBox(height: 18),
@@ -249,6 +255,63 @@ class NowPlayingScreen extends StatelessWidget {
     }
     final t = await showTimePicker(context: context, initialTime: const TimeOfDay(hour: 7, minute: 0), helpText: 'Wake up to skyband at');
     if (t != null) app.setAlarm(t.hour, t.minute);
+  }
+}
+
+/// Swipe the cover left for the next station, right for the previous one. The cover follows the finger
+/// and springs back.
+class SwipeStations extends StatefulWidget {
+  const SwipeStations({super.key, required this.child, required this.onNext, required this.onPrevious});
+  final Widget child;
+  final VoidCallback onNext;
+  final VoidCallback onPrevious;
+
+  @override
+  State<SwipeStations> createState() => _SwipeStationsState();
+}
+
+class _SwipeStationsState extends State<SwipeStations> with SingleTickerProviderStateMixin {
+  late final AnimationController _back = AnimationController(vsync: this, duration: const Duration(milliseconds: 220))
+    ..addListener(() => setState(() => _dx = _from * (1 - Curves.easeOut.transform(_back.value))));
+  double _dx = 0, _from = 0;
+
+  @override
+  void dispose() {
+    _back.dispose();
+    super.dispose();
+  }
+
+  void _end(DragEndDetails d) {
+    final v = d.primaryVelocity ?? 0;
+    if (_dx < -70 || v < -700) {
+      HapticFeedback.lightImpact();
+      widget.onNext();
+    } else if (_dx > 70 || v > 700) {
+      HapticFeedback.lightImpact();
+      widget.onPrevious();
+    }
+    _from = _dx;
+    _back.forward(from: 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      hint: 'Swipe left for the next station, right for the previous one',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (_) => _back.stop(),
+        onHorizontalDragUpdate: (d) => setState(() => _dx = (_dx + d.delta.dx).clamp(-140.0, 140.0)),
+        onHorizontalDragEnd: _end,
+        child: Transform.translate(
+          offset: Offset(_dx, 0),
+          child: Transform.rotate(
+            angle: _dx / 1400,
+            child: Opacity(opacity: (1 - _dx.abs() / 400).clamp(0.5, 1.0), child: widget.child),
+          ),
+        ),
+      ),
+    );
   }
 }
 

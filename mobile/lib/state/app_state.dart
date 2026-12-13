@@ -846,6 +846,9 @@ class AppState extends ChangeNotifier implements CarLibrary {
       case 'stop':
         stopTour(silent: true);
         await player.stop();
+      case 'quit': // swiped away from recents: everything goes quiet
+        quit();
+        await player.stop();
       case 'next':
         await next();
       case 'previous':
@@ -854,6 +857,29 @@ class AppState extends ChangeNotifier implements CarLibrary {
         final c = current;
         if (c != null) toggleFavorite(c);
     }
+  }
+
+  /// Stops all sound and background work: World Tour, captions, the ambient mixer, sleep timer; saves stats.
+  void quit() {
+    stopTour(silent: true);
+    if (translating) setTranslate(false);
+    unawaited(ambient?.stopAll());
+    for (final l in AmbientLayer.values) {
+      ambientLevels[l] = 0;
+    }
+    _sleepTimer?.cancel();
+    sleepAt = null;
+    _saveStats();
+  }
+
+  /// False while skyband is in the background (screen off, another app, Android Auto). Captions pause then:
+  /// they download a second copy of the stream and send it to Gemini every 15 s, and nobody can read them.
+  bool foreground = true;
+
+  void setForeground(bool on) {
+    if (on == foreground) return;
+    foreground = on;
+    if (!on) _saveStats();
   }
 
   void _onIndex(int? i) {
@@ -905,6 +931,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     if (s != PlayerStatus.playing) {
       _statsTimer?.cancel();
       _statsTimer = null;
+      _saveStats();
     }
     if (!_disposed) notifyListeners();
   }
@@ -1406,7 +1433,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     while (live()) {
       final s = current, smp = sampler, m = audioModel;
       if (s == null || smp == null || m == null) break;
-      if (!isPlaying) {
+      if (!isPlaying || !foreground) {
         await Future<void>.delayed(const Duration(seconds: 2));
         continue;
       }
@@ -1723,13 +1750,23 @@ class AppState extends ChangeNotifier implements CarLibrary {
       final top = statsStations.entries.toList()..sort((a, b) => b.value.seconds - a.value.seconds);
       statsStations = Map.fromEntries(top.take(50));
     }
+    // Saved once a minute (and on pause), not every tick: each save rewrites the whole settings file.
+    _unsavedStats += sec;
+    if (_unsavedStats >= 60) _saveStats();
+    notifyListeners();
+  }
+
+  int _unsavedStats = 0;
+
+  void _saveStats() {
+    if (_unsavedStats == 0) return;
+    _unsavedStats = 0;
     unawaited(store.setJson('skyband_stats', {
       'total': statsTotal,
       'days': statsDays,
       'countries': statsCountries,
       'stations': {for (final e in statsStations.entries) e.key: {'name': e.value.name, 'sec': e.value.seconds}},
     }));
-    notifyListeners();
   }
 
   int get listenedToday => statsDays[dayKey(now())] ?? 0;

@@ -183,10 +183,11 @@ class SkybandAudioHandler extends BaseAudioHandler implements SessionSink {
     return [for (final s in await c.carSearch(query)) stationItem('search', s)];
   }
 
-  /// Swiping skyband away from recents while paused ends the session cleanly.
+  /// Swiping skyband away from recents stops it, playing or not: closing the app should mean silence.
+  /// (Android Auto, a widget tap or a headset button can start it again.)
   @override
   Future<void> onTaskRemoved() async {
-    if (playbackState.value.playing) return;
-    await stop();
+    await _send('quit');
+    await super.stop();
   }
 }

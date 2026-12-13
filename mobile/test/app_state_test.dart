@@ -291,6 +291,20 @@ void main() {
       expect(AppState.formatListen(30), '<1m');
       expect(AppState.formatListen(0), '0m');
     });
+
+    test('listening stats are saved once a minute and on pause, not every tick', () async {
+      final s = await make();
+      await s.playFrom(s.stations, s.stations.first);
+      for (var i = 0; i < 5; i++) {
+        s.recordListening(10);
+      }
+      expect(s.store.getJson('skyband_stats'), isNull);
+      s.recordListening(10);
+      expect((s.store.getJson('skyband_stats') as Map)['total'], 60);
+      s.recordListening(10);
+      s.setForeground(false);
+      expect((s.store.getJson('skyband_stats') as Map)['total'], 70);
+    });
   });
 
   group('alarm', () {
