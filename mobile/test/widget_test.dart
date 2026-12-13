@@ -209,6 +209,8 @@ void main() {
     await tester.tap(find.byKey(const Key('open-backup-library')));
     await tester.pumpAndSettle();
     expect(find.text('Encrypted backup'), findsOneWidget);
+    expect(find.text('Back up automatically'), findsOneWidget);
+    await tester.scrollUntilVisible(find.byKey(const Key('backup-last')), 200);
     expect(find.byKey(const Key('backup-create')), findsOneWidget);
     expect(find.byKey(const Key('backup-restore')), findsOneWidget);
     expect(find.text('No backup made from this phone yet'), findsOneWidget);
@@ -260,9 +262,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(device.writes, greaterThan(before));
 
+    final w = device.writes;
+    await tester.ensureVisible(find.byKey(const Key('auto-backup-now')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('auto-backup-now')));
     await tester.pumpAndSettle();
+    expect(state.autoBackupProblem, isNull);
+    expect(device.writes, greaterThan(w));
     expect(find.text('Backup updated'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('auto-backup-switch')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('auto-backup-switch')));
     await tester.pumpAndSettle();
