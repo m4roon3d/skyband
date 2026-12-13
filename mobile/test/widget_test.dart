@@ -74,7 +74,8 @@ void main() {
     await tester.pumpAndSettle();
     final art = find.byKey(const Key('art-swipe'));
     Future<void> settle() async {
-      await tester.pump(const Duration(milliseconds: 300)); // the cover springs back
+      await tester.pump(); // starts the spring-back
+      await tester.pump(const Duration(milliseconds: 300)); // the cover is back in place
       player.status.add(PlayerStatus.playing);
       await tester.pump();
     }
