@@ -162,8 +162,12 @@ void main() {
     expect(gallery, findsOneWidget);
     expect(tester.widget<ListView>(gallery).scrollDirection, Axis.horizontal);
     for (final id in ['onyx', 'mist', 'dial', 'graphite', 'midnight']) {
-      await tester.scrollUntilVisible(find.byKey(Key('theme-$id')), 120, scrollable: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.right));
-      await tester.pumpAndSettle();
+      // Swipe the row until the card can be tapped (left for later themes, right to come back).
+      final card = find.byKey(Key('theme-$id'));
+      for (var i = 0; i < 12 && card.hitTestable().evaluate().isEmpty; i++) {
+        await tester.drag(gallery, Offset(id == 'midnight' ? 160 : -160, 0));
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.byKey(Key('theme-$id')));
       await tester.pumpAndSettle();
       expect(state.palette.id, id);
