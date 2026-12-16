@@ -316,7 +316,9 @@ class PlayerBar extends StatelessWidget {
               ),
               const SizedBox(width: 12),
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                // min: on list pages the bar sits in a Scaffold's bottom slot, which would let a max Column
+                // grow to the full screen height and hide the list above it.
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                   if (app.tourActive)
                     Text('TOURING · ${app.place.city.toUpperCase()}',
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: p.accent)),
