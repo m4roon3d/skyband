@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:skyband/app.dart';
+import 'package:skyband/data/catalogue.dart';
 import 'package:skyband/services/player.dart';
 import 'package:skyband/services/backup.dart';
 import 'package:skyband/state/app_state.dart';
@@ -279,6 +280,18 @@ void main() {
     expect(find.byKey(const Key('auto-backup-status')), findsNothing);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('Featured (the star) lists its stations above a compact player bar while one plays', (tester) async {
+    final (state, player) = await pumpApp(tester);
+    await state.playFrom(featuredStations, featuredStations.first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Featured streams'));
+    await tester.pumpAndSettle();
+    expect(find.text('Featured'), findsWidgets);
+    expect(find.text(featuredStations[2].name), findsOneWidget);
+    expect(tester.getSize(find.byKey(const Key('mini-player'))).height, lessThan(100));
+    await stopPlayback(tester, player);
   });
 
   testWidgets('the drawn globe and flat map animate a move without errors', (tester) async {

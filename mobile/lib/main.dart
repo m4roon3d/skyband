@@ -83,18 +83,37 @@ Future<void> main() async {
   unawaited(state.init());
 }
 
-/// Coarse device location for "Near me". Returns null when off or refused.
+/// Device location for "Near me". A recent last-known fix answers at once; otherwise a fresh fix (up to
+/// 10 s), falling back to an older last-known one. Location off or blocked opens the right settings screen and
+/// throws a [LocationIssue] that says what to do.
 Future<({double lat, double lng})?> deviceLocation() async {
+  if (!await Geolocator.isLocationServiceEnabled()) {
+    unawaited(Geolocator.openLocationSettings());
+    throw const LocationIssue('Location is off. Turn it on, then tap Near me again.');
+  }
+  var perm = await Geolocator.checkPermission();
+  if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
+  if (perm == LocationPermission.deniedForever) {
+    unawaited(Geolocator.openAppSettings());
+    throw const LocationIssue('Allow location for skyband in Settings, then tap Near me again.');
+  }
+  if (perm == LocationPermission.denied) {
+    throw const LocationIssue('skyband needs location permission for Near me. Tap the map to pick a place instead.');
+  }
+  Position? last;
   try {
-    if (!await Geolocator.isLocationServiceEnabled()) return null;
-    var perm = await Geolocator.checkPermission();
-    if (perm == LocationPermission.denied) perm = await Geolocator.requestPermission();
-    if (perm == LocationPermission.denied || perm == LocationPermission.deniedForever) return null;
+    last = await Geolocator.getLastKnownPosition();
+  } catch (_) {}
+  if (last != null && DateTime.now().difference(last.timestamp) < const Duration(minutes: 30)) {
+    return (lat: last.latitude, lng: last.longitude);
+  }
+  try {
     final pos = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(accuracy: LocationAccuracy.low, timeLimit: Duration(seconds: 15)),
+      locationSettings: const LocationSettings(accuracy: LocationAccuracy.medium, timeLimit: Duration(seconds: 10)),
     );
     return (lat: pos.latitude, lng: pos.longitude);
   } catch (_) {
-    return null;
+    if (last != null) return (lat: last.latitude, lng: last.longitude);
+    throw const LocationIssue('Couldn’t get a location fix. Try again near a window, or tap the map to pick a place.');
   }
 }

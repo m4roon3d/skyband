@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:fake_async/fake_async.dart';
@@ -17,11 +18,11 @@ void main() {
   late FakeMixer mixer;
   var clock = DateTime(2026, 12, 4, 21, 0);
 
-  Future<AppState> make({Map<String, Object> seed = const {}}) async {
+  Future<AppState> make({Map<String, Object> seed = const {}, Locator? locate}) async {
     api = FakeApi();
     player = FakePlayer();
     mixer = FakeMixer();
-    final s = AppState(api: api, player: player, store: await memoryStore(seed), ambient: mixer, random: Random(1), clock: () => clock);
+    final s = AppState(api: api, player: player, store: await memoryStore(seed), ambient: mixer, random: Random(1), clock: () => clock, locate: locate);
     await s.init();
     return s;
   }
@@ -350,6 +351,29 @@ void main() {
       s.setFollowSun(true);
       expect(s.palette.id, 'midnight');
       clock = DateTime(2026, 12, 4, 21, 0);
+    });
+
+    test('Near me: spinner while locating, then tunes to the place found', () async {
+      final gate = Completer<({double lat, double lng})?>();
+      final s = await make(locate: () => gate.future);
+      api.reverse = const Place(city: 'Mysuru', country: 'India', lat: 12.3, lng: 76.6);
+      final done = s.useMyLocation();
+      expect(s.locating, isTrue);
+      expect(await s.useMyLocation(), isFalse, reason: 'a second tap while searching is ignored');
+      gate.complete((lat: 12.3, lng: 76.6));
+      expect(await done, isTrue);
+      expect(s.locating, isFalse);
+      expect(s.place.city, 'Mysuru');
+    });
+
+    test('Near me: says why when location is off or blocked, and when there is no fix', () async {
+      final s = await make(locate: () async => throw const LocationIssue('Location is off. Turn it on, then tap Near me again.'));
+      expect(await s.useMyLocation(), isFalse);
+      expect(s.takeMessage(), contains('Location is off'));
+      expect(s.locating, isFalse);
+      final t = await make(locate: () async => null);
+      expect(await t.useMyLocation(), isFalse);
+      expect(t.takeMessage(), contains('Couldn’t find your location'));
     });
 
     test('retired themes (Aurora, Saffron) open as Midnight', () async {
