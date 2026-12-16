@@ -231,8 +231,11 @@ class _ViewSwitcher extends StatelessWidget {
       const SizedBox(height: 10),
       _Glass(
         child: IconButton(
+          key: const Key('near-me'),
           tooltip: 'Near me',
-          icon: Icon(Icons.my_location, color: p.text, size: 20),
+          icon: AppScope.of(context).locating
+              ? SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2.4, color: p.accent))
+              : Icon(Icons.my_location, color: p.text, size: 20),
           onPressed: () => AppScope.read(context).useMyLocation(),
         ),
       ),

@@ -55,6 +55,14 @@ extension MapViewLabel on MapView {
 
 typedef Locator = Future<({double lat, double lng})?> Function();
 
+/// Why "Near me" couldn't get a location, in words for the user (thrown by a [Locator]).
+class LocationIssue implements Exception {
+  const LocationIssue(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
 class PassportStamp {
   const PassportStamp(this.country, this.countryCode);
   final String country;
@@ -593,12 +601,26 @@ class AppState extends ChangeNotifier implements CarLibrary {
     await setPlace(named ?? Place(city: 'Dropped pin', lat: lat, lng: lng), withScope: Scope.nearby);
   }
 
+  /// True while "Near me" is looking for the phone's location (the button shows a spinner).
+  bool locating = false;
+
   Future<bool> useMyLocation() async {
     final l = locate;
-    if (l == null) return false;
-    final pos = await l();
+    if (l == null || locating) return false;
+    locating = true;
+    notifyListeners();
+    ({double lat, double lng})? pos;
+    String? problem;
+    try {
+      pos = await l();
+    } on LocationIssue catch (e) {
+      problem = e.message;
+    } catch (_) {
+      pos = null;
+    }
+    locating = false;
     if (pos == null) {
-      _toast('Location unavailable. Tap the map to pick a place instead.');
+      _toast(problem ?? 'Couldn’t find your location. Tap the map to pick a place instead.');
       notifyListeners();
       return false;
     }
