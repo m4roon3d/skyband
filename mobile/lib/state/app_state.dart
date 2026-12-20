@@ -17,6 +17,7 @@ import '../services/backup.dart';
 import '../services/ambient.dart';
 import '../services/cast.dart';
 import '../services/device.dart';
+import '../services/dj.dart';
 import '../services/media_session.dart';
 import '../services/error_log.dart';
 import '../services/recommend.dart';
@@ -111,6 +112,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     this.linkClient,
     this.deezerClient,
     this.caster,
+    this.djVoice,
     SongRecognizer? recognizer,
     AiModel? ai,
     NowPlayingClient? nowPlaying,
@@ -529,6 +531,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     widgetGlow = store.getBool('skyband_widget_glow') ?? true;
     rewindOn = store.getBool('skyband_rewind') ?? true;
     if (store.getBool('skyband_adskip') ?? false) setAdSkip(true);
+    djMode = DjMode.values.where((m) => m.name == store.getString('skyband_dj')).firstOrNull ?? DjMode.off;
     player.rewindEnabled = rewindOn;
     mapView = defaultMapView;
     _loadPassport();
@@ -734,16 +737,76 @@ class AppState extends ChangeNotifier implements CarLibrary {
   Future<void> nextTourStop() async {
     if (!tourActive) return;
     tourSecondsLeft = tourStopSeconds;
-    final next = pickDestination();
+    final themed = themedTour;
+    Place next;
+    if (themed != null) {
+      final i = tourRoute.length - 1;
+      if (i >= themed.stops.length) {
+        stopTour(silent: true);
+        themedTour = null;
+        tourNote = null;
+        _toast('${themed.title}: tour finished');
+        return;
+      }
+      next = themed.stops[i].place;
+      tourNote = themed.stops[i].note;
+    } else {
+      next = pickDestination();
+    }
     tourRoute = [...tourRoute, next];
-    _toast('World Tour → ${next.city}, ${next.country}');
+    _toast('${themed?.title ?? 'World Tour'} → ${next.city}${next.country.isEmpty ? '' : ', ${next.country}'}');
     await setPlace(next, withScope: Scope.city, autoPlay: true);
+    _djOnTourStop(next);
+  }
+
+  // ----- themed tours
+  /// A themed route from the AI ("Silk Road", "monsoon"); null for the usual random World Tour.
+  ThemedTour? themedTour;
+
+  /// Why this stop fits the theme.
+  String? tourNote;
+  bool tourPlanBusy = false;
+
+  Future<bool> startThemedTour(String theme) async {
+    final t = theme.trim();
+    final m = textModel;
+    if (t.isEmpty || tourPlanBusy) return false;
+    if (m == null) {
+      _toast('Themed tours need a Claude or Gemini key (Settings › AI agent)');
+      notifyListeners();
+      return false;
+    }
+    tourPlanBusy = true;
+    notifyListeners();
+    try {
+      final plan = parseThemedTour(await m.ask(themedTourSystem, 'Theme: $t', maxTokens: 900), t);
+      if (plan == null || _disposed) {
+        _toast('Couldn’t plan a tour for “$t”. Try another theme.');
+        return false;
+      }
+      stopTour(silent: true);
+      themedTour = plan;
+      tourNote = null;
+      await startTour();
+      return true;
+    } on AgentException catch (e) {
+      _toast(e.message);
+      return false;
+    } catch (_) {
+      _toast('Couldn’t plan that tour');
+      return false;
+    } finally {
+      tourPlanBusy = false;
+      if (!_disposed) notifyListeners();
+    }
   }
 
   /// [stopAudio]: End tour also pauses the radio; Stay here keeps it playing.
   void stopTour({bool silent = false, bool stopAudio = false}) {
     if (!tourActive) return;
     tourActive = false;
+    themedTour = null;
+    tourNote = null;
     _tourTimer?.cancel();
     _tourTimer = null;
     if (stopAudio) unawaited(player.pause());
@@ -1211,6 +1274,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
       albumArt = null;
       _artSeq++;
       if (s != null) unawaited(_findArt(s, guess: guess));
+      if (s != null && guess == null) _djOnSong(s, song);
     }
     song = s;
     nowPlayingText = s?.display;
@@ -1888,6 +1952,63 @@ class AppState extends ChangeNotifier implements CarLibrary {
       // a missed check is fine
     } finally {
       _adChecking = false;
+    }
+  }
+
+  // ----- 8. the AI DJ
+  /// Speaks the DJ's lines (Gemini's voice, or the phone's). Null in tests that don't need it.
+  final DjSpeaker? djVoice;
+  DjMode djMode = DjMode.off;
+  bool djTalking = false;
+  DateTime? _djLast;
+  int _djSongs = 0;
+
+  void setDjMode(DjMode m) {
+    djMode = m;
+    unawaited(store.setString('skyband_dj', m.name));
+    if (m == DjMode.off) unawaited(djVoice?.stop());
+    notifyListeners();
+  }
+
+  bool get _djCan => djMode != DjMode.off && djVoice != null && textModel != null && isPlaying && !casting && !djTalking && current != null;
+
+  /// Every few songs (at most every 6 minutes), when DJ is "always".
+  void _djOnSong(Song s, Song? previous) {
+    if (djMode != DjMode.always || !_djCan || tourActive) return;
+    _djSongs++;
+    final last = _djLast;
+    if (last != null && (now().difference(last) < const Duration(minutes: 6) || _djSongs < 3)) return;
+    unawaited(_djSay(song: s.display, previous: previous?.display));
+  }
+
+  /// Each World Tour stop, a few seconds after the station starts.
+  void _djOnTourStop(Place p) {
+    if (djMode == DjMode.off || djVoice == null || textModel == null) return;
+    Timer(const Duration(seconds: 6), () {
+      if (!tourActive || place != p || !_djCan) return;
+      unawaited(_djSay(song: song?.display, tourCity: '${p.city}${p.country.isEmpty ? '' : ', ${p.country}'}'));
+    });
+  }
+
+  Future<void> _djSay({String? song, String? previous, String? tourCity}) async {
+    final c = current, m = textModel, v = djVoice;
+    if (c == null || m == null || v == null) return;
+    _djLast = now();
+    _djSongs = 0;
+    djTalking = true;
+    notifyListeners();
+    try {
+      final t = localTimeAt(place, now());
+      final line = cleanDjLine(await m.ask(djSystem, djPrompt(station: c, song: song, previous: previous, localTime: '${t.label} (${t.period})', tourCity: tourCity), maxTokens: 120));
+      if (line.isEmpty || current?.id != c.id || !isPlaying) return;
+      await _localVolume(0.25); // duck the radio under the voice
+      await v.speak(line).timeout(const Duration(seconds: 40), onTimeout: () {});
+    } catch (_) {
+      // a missed intro is fine
+    } finally {
+      djTalking = false;
+      await _localVolume(1);
+      if (!_disposed) notifyListeners();
     }
   }
 
