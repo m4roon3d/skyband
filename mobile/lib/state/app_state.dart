@@ -10,6 +10,7 @@ import '../geo/projection.dart';
 import '../models/place.dart';
 import '../models/station.dart';
 import '../services/agent.dart';
+import '../services/ai_listen.dart';
 import '../services/song_ai.dart';
 import '../services/album_art.dart';
 import '../services/backup.dart';
@@ -527,6 +528,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     widgetOpacity = (store.getInt('skyband_widget_opacity') ?? 70).clamp(0, 100);
     widgetGlow = store.getBool('skyband_widget_glow') ?? true;
     rewindOn = store.getBool('skyband_rewind') ?? true;
+    if (store.getBool('skyband_adskip') ?? false) setAdSkip(true);
     player.rewindEnabled = rewindOn;
     mapView = defaultMapView;
     _loadPassport();
@@ -1033,6 +1035,9 @@ class AppState extends ChangeNotifier implements CarLibrary {
       ambientLevels[l] = 0;
     }
     _cancelSleep();
+    _adReturn?.cancel();
+    _adOrigin = null;
+    adNote = null;
     _saveStats();
   }
 
@@ -1234,6 +1239,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
   void _onStreamTitle(String? raw) {
     final c = current;
     if (c == null || _disposed) return;
+    if (adSkip) _titleForAds(raw, c);
     // A station's official feed is more reliable; the stream title fills in everywhere else.
     if (nowPlayingSource(c) != null && song?.source == SongSource.feed) return;
     final t = cleanStreamTitle(raw, c);
@@ -1696,6 +1702,192 @@ class AppState extends ChangeNotifier implements CarLibrary {
       return rankSuggestions(profile, found, knownIds: {s.id}, failedIds: failed, limit: 20);
     } catch (_) {
       return const [];
+    }
+  }
+
+  // ----- 5. what did I miss?
+  bool catchUpBusy = false;
+  CatchUp? catchUp;
+
+  /// Needs a Gemini key and the station in the rewind memory (MP3/AAC).
+  bool get canCatchUp => audioModel != null && current != null && player.rewind != null;
+
+  /// Sends the last [minutes] you heard (from the rewind memory) to Gemini for a short summary, translated to English.
+  Future<CatchUp?> whatDidIMiss(int minutes) async {
+    final c = current, m = audioModel;
+    if (c == null || m == null || catchUpBusy) return null;
+    final a = player.recentAudio(Duration(minutes: minutes));
+    if (a == null) {
+      _toast(player.rewind == null ? 'This station isn’t kept in memory (that works for MP3 and AAC streams)' : 'Listen a little longer first');
+      notifyListeners();
+      return null;
+    }
+    catchUpBusy = true;
+    notifyListeners();
+    try {
+      final mins = (a.length.inSeconds / 60).ceil().clamp(1, 60);
+      final r = parseCatchUp(await m.listen(a.bytes, a.mime, catchUpPrompt(c, mins)), c, mins);
+      catchUp = r;
+      if (r == null || r.isEmpty) _toast('Nothing to summarise in that stretch');
+      return r;
+    } on AgentException catch (e) {
+      _toast(e.message);
+      return null;
+    } catch (_) {
+      _toast('Couldn’t summarise that');
+      return null;
+    } finally {
+      catchUpBusy = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  // ----- 6. song meaning
+  bool meaningBusy = false;
+  SongMeaning? meaning;
+
+  bool get canExplainSong => audioModel != null && current != null && (player.rewind != null || (sampler != null && audioMime(current!) != null));
+
+  /// What the song is about, and the lines heard translated (Gemini listens to ~20 s).
+  Future<SongMeaning?> explainSong() async {
+    final c = current, m = audioModel, smp = sampler;
+    if (c == null || m == null || meaningBusy) return null;
+    meaningBusy = true;
+    notifyListeners();
+    try {
+      // The rewind memory holds exactly what you just heard; otherwise take a fresh sample of the stream.
+      final mem = player.recentAudio(const Duration(seconds: 20), minimum: const Duration(seconds: 8));
+      final mime = mem?.mime ?? audioMime(c);
+      if (mem == null && (smp == null || mime == null)) {
+        _toast('This station’s stream type can’t be sent to the AI');
+        return null;
+      }
+      final bytes = mem?.bytes ?? await smp!.sample(c, seconds: 20);
+      final r = parseSongMeaning(await m.listen(bytes, mime!, songMeaningPrompt(c, song?.display)));
+      meaning = r;
+      if (r == null) _toast('Couldn’t make out this song');
+      return r;
+    } on AgentException catch (e) {
+      _toast(e.message);
+      return null;
+    } catch (_) {
+      _toast('Couldn’t listen to the song');
+      return null;
+    } finally {
+      meaningBusy = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  // ----- 7. skip ads and chatter
+  /// When a music station goes to an ad break (or long talk), hop to a similar station and come back after 3 minutes.
+  bool adSkip = false;
+
+  /// Shown while hopped: "Ad break on X · back in 3 min".
+  String? adNote;
+  Station? _adOrigin;
+  List<Station>? _adOriginQueue;
+  Set<String> _hopIds = {};
+  Timer? _adReturn;
+  Timer? _adCheck;
+  DateTime? _lastHop;
+  bool _adChecking = false;
+
+  /// Stations that have shown a real song title this session. Only those are trusted when their title turns
+  /// into the station name (a break); some stations show their name all the time.
+  final Set<String> _titled = {};
+  static const adHopFor = Duration(minutes: 3);
+
+  void setAdSkip(bool on) {
+    adSkip = on;
+    unawaited(store.setBool('skyband_adskip', on));
+    _adCheck?.cancel();
+    if (on) {
+      _adCheck = Timer.periodic(const Duration(seconds: 150), (_) => unawaited(_aiBreakCheck()));
+    } else {
+      _adReturn?.cancel();
+      _adOrigin = null;
+      _adOriginQueue = null;
+      adNote = null;
+    }
+    notifyListeners();
+  }
+
+  void _titleForAds(String? raw, Station c) {
+    final k = breakFromTitle(raw, c);
+    if (k == BreakKind.music) _titled.add(c.id);
+    if (k == BreakKind.ad || (k == BreakKind.talk && _titled.contains(c.id))) onBreak(k);
+  }
+
+  /// A break was noticed on the station playing. Public for tests.
+  void onBreak(BreakKind k) {
+    final c = current;
+    if (!adSkip || c == null || !isPlaying || tourActive) return;
+    if (k != BreakKind.ad && k != BreakKind.talk) return;
+    if (k == BreakKind.talk && isTalkStation(c)) return;
+    if (_hopIds.contains(c.id)) return; // already on a stand-in
+    final last = _lastHop;
+    if (last != null && now().difference(last) < const Duration(seconds: 45)) return;
+    unawaited(_hop(c, k));
+  }
+
+  Future<void> _hop(Station from, BreakKind k) async {
+    _lastHop = now();
+    final alts = [for (final x in await similarTo(from)) if (x.station.id != from.id && !failed.contains(x.station.id)) x.station];
+    if (alts.isEmpty || current?.id != from.id || _disposed) return;
+    if (_adOrigin?.id != from.id) {
+      _adOrigin = from;
+      _adOriginQueue = List.of(queue);
+    }
+    final pick = alts.take(5).toList();
+    _hopIds = {for (final s in pick) s.id};
+    await playFrom(pick, pick.first);
+    adNote = '${k == BreakKind.ad ? 'Ad break' : 'Talk'} on ${from.name} · back in ${adHopFor.inMinutes} min';
+    _toast('Skipping the ${k == BreakKind.ad ? 'ads' : 'talk'} on ${from.name}');
+    _adReturn?.cancel();
+    _adReturn = Timer(adHopFor, backFromHop);
+    notifyListeners();
+  }
+
+  /// Back to the station that had the break (also the "Back now" button).
+  void backFromHop() {
+    _adReturn?.cancel();
+    final o = _adOrigin;
+    final q = _adOriginQueue ?? [if (o != null) o];
+    _adOrigin = null;
+    _adOriginQueue = null;
+    adNote = null;
+    final c = current;
+    // You picked something else meanwhile: stay there.
+    if (o == null || c == null || !_hopIds.contains(c.id)) {
+      _hopIds = {};
+      notifyListeners();
+      return;
+    }
+    _hopIds = {};
+    _toast('Back to ${o.name}');
+    unawaited(playFrom(q.contains(o) ? q : [o], o));
+    notifyListeners();
+  }
+
+  /// Stations without song titles: every 2½ minutes Gemini listens to 12 s and says music, ad or talk.
+  Future<void> _aiBreakCheck() async {
+    final c = current, m = audioModel;
+    if (!adSkip || _adChecking || c == null || m == null || !isPlaying) return;
+    if (_hopIds.contains(c.id) || song?.source == SongSource.stream) return; // titles do the job
+    _adChecking = true;
+    try {
+      final mem = player.recentAudio(const Duration(seconds: 12), minimum: const Duration(seconds: 6));
+      final mime = mem?.mime ?? audioMime(c);
+      final smp = sampler;
+      if (mime == null || (mem == null && smp == null)) return;
+      final bytes = mem?.bytes ?? await smp!.sample(c, seconds: 12);
+      if (current?.id != c.id) return;
+      onBreak(parseBreakCheck(await m.listen(bytes, mime, breakCheckPrompt)));
+    } catch (_) {
+      // a missed check is fine
+    } finally {
+      _adChecking = false;
     }
   }
 
@@ -2439,7 +2631,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
   void dispose() {
     _disposed = true;
     _captionSeq++;
-    for (final t in [_stallTimer, _sleepTimer, _tourTimer, _statsTimer, _npTimer, _alarmTimer, _watchdog, _autoTimer]) {
+    for (final t in [_stallTimer, _sleepTimer, _tourTimer, _statsTimer, _npTimer, _alarmTimer, _watchdog, _autoTimer, _adCheck, _adReturn, _fadeTimer]) {
       t?.cancel();
     }
     for (final s in _subs) {

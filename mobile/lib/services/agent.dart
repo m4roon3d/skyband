@@ -31,12 +31,13 @@ abstract class AiModel {
       Future.error(const AgentException('Captions need a Gemini key (Claude can’t listen to audio)'));
 }
 
-Future<Map<Object?, Object?>> _postJson(http.Client client, Uri uri, Map<String, String> headers, Object body, String service) async {
+Future<Map<Object?, Object?>> _postJson(http.Client client, Uri uri, Map<String, String> headers, Object body, String service,
+    {Duration timeout = const Duration(seconds: 45)}) async {
   final http.Response r;
   try {
     r = await client
         .post(uri, headers: {'content-type': 'application/json', ...headers}, body: jsonEncode(body))
-        .timeout(const Duration(seconds: 45));
+        .timeout(timeout);
   } on TimeoutException {
     throw AgentException('$service took too long');
   } catch (_) {
@@ -101,7 +102,7 @@ class GeminiModel extends AiModel {
 
   Uri get _uri => Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent');
 
-  Future<String> _generate(List<Map<String, Object?>> parts, {String? system, int maxTokens = 500}) async {
+  Future<String> _generate(List<Map<String, Object?>> parts, {String? system, int maxTokens = 500, Duration timeout = const Duration(seconds: 45)}) async {
     final j = await _postJson(
       _client,
       _uri,
@@ -119,6 +120,7 @@ class GeminiModel extends AiModel {
         'generationConfig': {'maxOutputTokens': maxTokens, 'temperature': 0.2},
       },
       'Gemini',
+      timeout: timeout,
     );
     final cands = j['candidates'];
     if (cands is! List || cands.isEmpty || cands.first is! Map) throw const AgentException('Gemini gave no answer');
@@ -138,7 +140,7 @@ class GeminiModel extends AiModel {
           'inlineData': {'mimeType': mime, 'data': base64Encode(audio)},
         },
         {'text': prompt},
-      ], maxTokens: 2048);
+      ], maxTokens: 2048, timeout: Duration(seconds: 45 + audio.length ~/ 100000)); // big clips (a few minutes) take longer to upload
 }
 
 /// The first JSON object in a model's reply (models sometimes wrap it in prose or ``` fences).

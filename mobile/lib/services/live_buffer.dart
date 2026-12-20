@@ -158,6 +158,9 @@ class LiveFeed {
   /// How far back you can go right now.
   Duration get available => Duration(milliseconds: ((_buf?.length ?? 0) * 1000 / bytesPerSecond).round());
 
+  /// Bytes between two absolute positions (the part still in memory).
+  Uint8List readRange(int from, int to) => _buf?.read(from, to - from) ?? Uint8List(0);
+
   /// Absolute position [behind] the live edge.
   int offsetBehind(Duration behind) => math.max(start, total - (behind.inMilliseconds * bytesPerSecond / 1000).round());
 

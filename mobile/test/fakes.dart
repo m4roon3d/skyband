@@ -159,6 +159,10 @@ class FakePlayer implements RadioPlayer {
   @override
   set rewindEnabled(bool v) => rewindOn = v;
 
+  RecentAudio? recent;
+  @override
+  RecentAudio? recentAudio(Duration length, {int maxBytes = 0, Duration minimum = Duration.zero}) => recent;
+
   @override
   Future<void> dispose() async {}
 }
