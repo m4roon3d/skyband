@@ -1,15 +1,16 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/ambient.dart';
 import '../services/player.dart';
 import 'agent.dart';
+import 'cast_sheet.dart';
 import 'common.dart';
 import 'for_you.dart';
 import 'rewind_bar.dart';
 import 'song_panel.dart';
+import 'together.dart';
 
 Future<void> showNowPlaying(BuildContext context) => Navigator.of(context).push(PageRouteBuilder<void>(
       pageBuilder: (_, _, _) => const NowPlayingScreen(),
@@ -142,10 +143,17 @@ class NowPlayingScreen extends StatelessWidget {
             Row(children: [
               _Tool(icon: fav ? Icons.favorite : Icons.favorite_border, label: fav ? 'Saved' : 'Save', active: fav, onTap: () => AppScope.read(context).toggleFavorite(s)),
               _Tool(
-                icon: Icons.ios_share,
-                label: 'Share',
-                onTap: () => SharePlus.instance.share(ShareParams(text: '${s.name} on skyband\n${AppScope.read(context).shareUrl(s)}')),
+                icon: Icons.group_outlined,
+                label: 'Together',
+                onTap: () => showListenTogether(context, s),
               ),
+              if (app.caster != null)
+                _Tool(
+                  icon: app.casting ? Icons.cast_connected : Icons.cast,
+                  label: app.casting ? 'Casting' : 'Cast',
+                  active: app.casting,
+                  onTap: () => showCastSheet(context),
+                ),
               _Tool(
                 icon: Icons.bedtime_outlined,
                 label: app.sleepAfterSong ? 'Sleep · song' : sleepLeft == null ? 'Sleep' : 'Sleep · ${sleepLeft.inMinutes + 1}m',

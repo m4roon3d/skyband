@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:skyband/services/cast.dart';
 import 'package:skyband/models/place.dart';
 import 'package:skyband/models/station.dart';
 import 'package:skyband/services/ambient.dart';
@@ -286,4 +287,38 @@ class FakeSession implements SessionSink {
 
   @override
   void publish(SessionInfo? info) => published.add(info);
+}
+
+class FakeCaster implements Caster {
+  final devicesCtl = StreamController<List<CastDevice>>.broadcast();
+  final statusCtl = StreamController<CastStatus>.broadcast();
+  final errorsCtl = StreamController<String>.broadcast();
+  final log = <String>[];
+
+  @override
+  Stream<List<CastDevice>> get devices => devicesCtl.stream;
+  @override
+  Stream<CastStatus> get status => statusCtl.stream;
+  @override
+  Stream<String> get errors => errorsCtl.stream;
+  @override
+  Future<void> discover(bool on) async => log.add('discover $on');
+  @override
+  Future<bool> connect(String id) async {
+    log.add('connect $id');
+    return true;
+  }
+
+  @override
+  Future<bool> load({required String url, required String title, String subtitle = '', String? art, String contentType = 'audio/mpeg'}) async {
+    log.add('load $url $contentType');
+    return true;
+  }
+
+  @override
+  Future<void> play() async => log.add('play');
+  @override
+  Future<void> pause() async => log.add('pause');
+  @override
+  Future<void> disconnect() async => log.add('disconnect');
 }

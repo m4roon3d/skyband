@@ -14,6 +14,7 @@ import '../services/song_ai.dart';
 import '../services/album_art.dart';
 import '../services/backup.dart';
 import '../services/ambient.dart';
+import '../services/cast.dart';
 import '../services/device.dart';
 import '../services/media_session.dart';
 import '../services/error_log.dart';
@@ -108,6 +109,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     this.artClient,
     this.linkClient,
     this.deezerClient,
+    this.caster,
     SongRecognizer? recognizer,
     AiModel? ai,
     NowPlayingClient? nowPlaying,
@@ -124,6 +126,19 @@ class AppState extends ChangeNotifier implements CarLibrary {
     _subs.add(player.indexStream.listen(_onIndex));
     final d = device;
     if (d != null) _subs.add(d.commands.listen((c) => unawaited(handleRemote(c))));
+    final k = caster;
+    if (k != null) {
+      _subs.add(k.devices.listen((list) {
+        castDevices = list;
+        notifyListeners();
+      }));
+      _subs.add(k.status.listen(_onCastStatus));
+      _subs.add(k.errors.listen((e) {
+        _toast(e);
+        notifyListeners();
+      }));
+      addListener(_castSync);
+    }
   }
 
   final RadioApi api;
@@ -893,8 +908,121 @@ class AppState extends ChangeNotifier implements CarLibrary {
       case 'favorite':
         final c = current;
         if (c != null) toggleFavorite(c);
+      default:
+        if (command.startsWith('link:')) await openSharedLink(command.substring(5));
     }
   }
+
+  // ---------------------------------------------------------------- listen together
+  /// Opens a shared link (from a friend): their place on the map, and their station, playing.
+  Future<void> openSharedLink(String params) async {
+    Map<String, String> p;
+    try {
+      p = Uri.splitQueryString(params.startsWith('#') ? params.substring(1) : params);
+    } catch (_) {
+      return;
+    }
+    final la = double.tryParse(p['la'] ?? ''), lo = double.tryParse(p['lo'] ?? '');
+    final cc = RegExp(r'^[A-Za-z]{2}$').hasMatch(p['cc'] ?? '') ? p['cc']!.toUpperCase() : '';
+    final hasPlace = la != null && lo != null && la.abs() <= 90 && lo.abs() <= 180;
+    if (hasPlace) {
+      stopTour(silent: true);
+      unawaited(setPlace(Place(city: (p['c'] ?? 'Shared place').trim(), country: (p['co'] ?? '').trim(), countryCode: cc, lat: la, lng: lo)));
+    }
+    final id = (p['u'] ?? '').trim();
+    final stream = (p['s'] ?? '').trim();
+    Station? st = id.isEmpty ? null : [...featuredStations, ...favorites, ...recent, ...stations].where((x) => x.id == id).firstOrNull;
+    if (st == null && RegExp(r'^https?://', caseSensitive: false).hasMatch(stream)) {
+      final name = (p['n'] ?? '').trim();
+      st = Station(
+        id: id.isNotEmpty ? id : 'shared-${stream.hashCode.toUnsigned(32).toRadixString(16)}',
+        name: name.isEmpty ? (Uri.tryParse(stream)?.host ?? 'Shared station') : name,
+        url: stream,
+        country: hasPlace ? (p['co'] ?? '') : '',
+        countryCode: hasPlace ? cc : '',
+        region: hasPlace ? (p['c'] ?? '') : '',
+        lat: hasPlace ? la : null,
+        lng: hasPlace ? lo : null,
+      );
+    }
+    if (st == null) {
+      _toast(id.isEmpty ? 'Opened a shared place' : 'That shared station isn’t available any more');
+      notifyListeners();
+      return;
+    }
+    await playFrom([st], st);
+    _toast('Listening together: ${st.name}');
+    notifyListeners();
+  }
+
+  // ---------------------------------------------------------------- cast
+  /// Google Cast (Chromecast, Nest, Cast TVs). Null in tests and where there's no Cast.
+  final Caster? caster;
+  List<CastDevice> castDevices = const [];
+  CastStatus castStatus = const CastStatus();
+  bool get casting => castStatus.connected;
+  String? _castLoadedId;
+  bool? _castSentPlaying;
+
+  /// The phone's own volume: silent while casting (the TV or speaker plays), otherwise [v].
+  Future<void> _localVolume(double v) => player.setVolume(casting ? 0 : v);
+
+  void setCastDiscovery(bool on) {
+    unawaited(caster?.discover(on));
+    if (!on && !casting) castDevices = const [];
+  }
+
+  Future<void> castTo(CastDevice d) async {
+    final ok = await caster?.connect(d.id) ?? false;
+    _toast(ok ? 'Connecting to ${d.name}…' : 'Couldn’t reach ${d.name}');
+    notifyListeners();
+  }
+
+  Future<void> stopCasting() async {
+    await caster?.disconnect();
+  }
+
+  void _onCastStatus(CastStatus s) {
+    final was = castStatus.connected;
+    castStatus = s;
+    if (s.connected && !was) {
+      _castLoadedId = null;
+      _castSentPlaying = null;
+      unawaited(player.setVolume(0)); // the phone stays in step, silently, so the controls keep working
+      _toast('Casting to ${s.device}');
+      _castSync();
+    } else if (!s.connected && was) {
+      _castLoadedId = null;
+      unawaited(player.setVolume(1));
+      _toast('Stopped casting');
+    }
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Keeps the Cast device on the same station, playing or paused, as the app.
+  void _castSync() {
+    final k = caster;
+    final c = current;
+    if (k == null || !casting || c == null) return;
+    if (c.id != _castLoadedId) {
+      _castLoadedId = c.id;
+      _castSentPlaying = true;
+      unawaited(k.load(
+        url: c.url,
+        title: c.name,
+        subtitle: [if (song != null) song!.display, if (c.place.isNotEmpty) c.place].join(' · '),
+        art: albumArt?.toString() ?? (c.favicon.startsWith('https') ? c.favicon : null),
+        contentType: castContentType(c.codec, c.url),
+      ));
+      return;
+    }
+    final want = isPlaying || isBusy;
+    if (_castSentPlaying != want) {
+      _castSentPlaying = want;
+      unawaited(want ? k.play() : k.pause());
+    }
+  }
+
 
   /// Stops all sound and background work: World Tour, captions, the ambient mixer, sleep timer; saves stats.
   void quit() {
@@ -1814,7 +1942,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     _fadeTimer = null;
     sleepAt = null;
     sleepAfterSong = false;
-    if (fading) unawaited(player.setVolume(1));
+    if (fading) unawaited(_localVolume(1));
   }
 
   void _startFade({Duration over = sleepFade}) {
@@ -1825,7 +1953,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     _fadeTimer = Timer.periodic(Duration(milliseconds: over.inMilliseconds ~/ steps), (t) {
       _fadeStep++;
       final v = 1 - _fadeStep / steps;
-      unawaited(player.setVolume(v < 0 ? 0 : v));
+      unawaited(_localVolume(v < 0 ? 0 : v));
       for (final l in AmbientLayer.values) {
         if ((ambientLevels[l] ?? 0) > 0) unawaited(ambient?.setLevel(l, (ambientLevels[l] ?? 0) * (v < 0 ? 0 : v)));
       }
@@ -1840,7 +1968,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
   void _sleepDone() {
     sleepAt = null;
     sleepAfterSong = false;
-    unawaited(player.pause().then((_) => player.setVolume(1)));
+    unawaited(player.pause().then((_) => _localVolume(1)));
     unawaited(ambient?.stopAll());
     for (final l in AmbientLayer.values) {
       ambientLevels[l] = 0;
@@ -2294,6 +2422,8 @@ class AppState extends ChangeNotifier implements CarLibrary {
     if (place.city.isNotEmpty) p['c'] = place.city;
     if (place.country.isNotEmpty) p['co'] = place.country;
     if (place.countryCode.length == 2) p['cc'] = place.countryCode;
+    // The stream itself, so the link plays for stations the directory doesn't know (ones you added) and in the app.
+    if (st != null && st.url.startsWith('http')) p['s'] = st.url;
     return '$webAppUrl#${Uri(queryParameters: p).query}';
   }
 

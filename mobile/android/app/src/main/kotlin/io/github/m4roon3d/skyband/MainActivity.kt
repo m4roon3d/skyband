@@ -21,6 +21,7 @@ class MainActivity : AudioServiceActivity() {
     private var pendingFile: MethodChannel.Result? = null
     private var pendingBytes: ByteArray? = null
     private var pendingPermission: MethodChannel.Result? = null
+    private var cast: CastBridge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,9 +35,26 @@ class MainActivity : AudioServiceActivity() {
 
     /** A widget button that had to open skyband first. Delivered now if Dart is running, else on request. */
     private fun takeWidgetIntent(i: Intent?) {
+        if (i != null && i.action == Intent.ACTION_VIEW) {
+            takeShareLink(i)
+            return
+        }
         if (i == null || i.action != SkybandWidgetProvider.ACTION_LAUNCH) return
         val cmd = i.getStringExtra(SkybandWidgetProvider.EXTRA_CMD) ?: return
         i.removeExtra(SkybandWidgetProvider.EXTRA_CMD)
+        val ch = widgetChannel
+        if (ch != null && SkybandWidgetProvider.engineAlive) ch.invokeMethod("action", cmd) else launchAction = cmd
+    }
+
+    /**
+     * Listen together: a shared link. The share's parameters (u, n, s, la, lo…) come from the web app's
+     * "Open in app" (an extra) or from the link's #fragment, and go to Dart as "link:<parameters>".
+     */
+    private fun takeShareLink(i: Intent) {
+        val data = i.data ?: return
+        val params = i.getStringExtra("skyband_share") ?: data.encodedFragment ?: data.encodedQuery ?: return
+        i.data = null
+        val cmd = "link:$params"
         val ch = widgetChannel
         if (ch != null && SkybandWidgetProvider.engineAlive) ch.invokeMethod("action", cmd) else launchAction = cmd
     }
@@ -45,6 +63,7 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
         createPlaybackChannel()
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        cast = CastBridge(applicationContext, messenger)
 
         widgetChannel = MethodChannel(messenger, SkybandWidgetProvider.CHANNEL).also { ch ->
             ch.setMethodCallHandler { call, result ->
