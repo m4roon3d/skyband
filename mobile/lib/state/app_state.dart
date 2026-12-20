@@ -19,6 +19,7 @@ import '../services/media_session.dart';
 import '../services/error_log.dart';
 import '../services/recommend.dart';
 import '../services/song.dart';
+import '../services/station_probe.dart';
 import '../services/stream_format.dart';
 import '../services/now_playing.dart';
 import '../services/player.dart';
@@ -510,6 +511,8 @@ class AppState extends ChangeNotifier implements CarLibrary {
     shading = store.getBool('skyband_shading') ?? true;
     widgetOpacity = (store.getInt('skyband_widget_opacity') ?? 70).clamp(0, 100);
     widgetGlow = store.getBool('skyband_widget_glow') ?? true;
+    rewindOn = store.getBool('skyband_rewind') ?? true;
+    player.rewindEnabled = rewindOn;
     mapView = defaultMapView;
     _loadPassport();
     _loadStats();
@@ -559,7 +562,11 @@ class AppState extends ChangeNotifier implements CarLibrary {
       final mood = activeMood;
       final res = mood != null ? await api.byTag(mood.tag) : await api.stationsFor(place, scope);
       if (seq != _loadSeq || _disposed) return;
-      stations = res;
+      // Stations you added yourself show up on the map in their country, alongside the directory's.
+      final mine = mood != null
+          ? const <Station>[]
+          : favorites.where((f) => f.isCustom && f.hasGeo && (place.countryCode.isEmpty || f.countryCode == place.countryCode) && !res.contains(f)).toList();
+      stations = [...mine, ...res];
       stationsStatus = LoadStatus.ready;
     } catch (_) {
       if (seq != _loadSeq || _disposed) return;
@@ -897,8 +904,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     for (final l in AmbientLayer.values) {
       ambientLevels[l] = 0;
     }
-    _sleepTimer?.cancel();
-    sleepAt = null;
+    _cancelSleep();
     _saveStats();
   }
 
@@ -1020,7 +1026,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
   void _fail(Station s, String why) {
     if (current != s) return;
     // A saved station that won't start: look for a working copy of it before giving up.
-    if (isFavorite(s) && !s.isFeatured && _repairTried.add(s.id)) {
+    if (isFavorite(s) && !s.isFeatured && !s.isCustom && _repairTried.add(s.id)) {
       failed.add(s.id);
       verified.remove(s.id);
       unawaited(_repair(s, why));
@@ -1063,6 +1069,11 @@ class AppState extends ChangeNotifier implements CarLibrary {
   List<Song> _songLog = [];
 
   void _setSong(Song? s, {SongGuess? guess}) {
+    if (sleepAfterSong && _fadeTimer == null && song != null && s != null && s.display != song!.display && guess == null) {
+      sleepAfterSong = false;
+      sleepAt = now().add(const Duration(seconds: 8));
+      _startFade(over: const Duration(seconds: 8));
+    }
     if (s?.display != song?.display || guess != null) {
       albumArt = null;
       _artSeq++;
@@ -1692,26 +1703,150 @@ class AppState extends ChangeNotifier implements CarLibrary {
     notifyListeners();
   }
 
+  // ---------------------------------------------------------------- add a station
+  /// Checks pasted stream links (replaceable in tests).
+  StationProber prober = StationProber();
+
+  Future<ProbedStream> probeStation(String link) => prober.probe(link);
+
+  /// Saves a stream you added yourself. With [pinHere] it gets the map's current place, so it shows on the map there.
+  Station addCustomStation(ProbedStream p, {String name = '', String genre = '', bool pinHere = true}) {
+    final id = 'custom-${p.url.hashCode.toUnsigned(32).toRadixString(16)}';
+    final host = Uri.tryParse(p.url)?.host ?? 'My station';
+    final n = name.trim().isNotEmpty ? name.trim() : (p.name.isNotEmpty ? p.name : host);
+    final st = Station(
+      id: id,
+      name: n.length > 80 ? n.substring(0, 80) : n,
+      url: p.url,
+      tags: (genre.trim().isNotEmpty ? genre : p.genre).toLowerCase(),
+      codec: p.codec,
+      bitrate: p.bitrate,
+      homepage: p.homepage,
+      country: pinHere ? place.country : '',
+      countryCode: pinHere ? place.countryCode : '',
+      region: pinHere ? place.city : '',
+      lat: pinHere ? place.lat : null,
+      lng: pinHere ? place.lng : null,
+    );
+    favorites = [st, ...favorites.where((f) => f.id != id)];
+    unawaited(store.setFavorites(favorites));
+    if (pinHere && !stations.contains(st) && activeMood == null) stations = [st, ...stations];
+    _toast('Added “${st.name}” to Saved');
+    notifyListeners();
+    return st;
+  }
+
+  // ---------------------------------------------------------------- rewind live radio
+  /// Keep the last 15 minutes of MP3/AAC stations in memory so they can be rewound.
+  bool rewindOn = true;
+
+  void setRewindOn(bool v) {
+    rewindOn = v;
+    player.rewindEnabled = v;
+    unawaited(store.setBool('skyband_rewind', v));
+    notifyListeners();
+  }
+
+  RewindInfo? get rewind => player.rewind;
+
+  Future<void> rewindBy(Duration d) async {
+    final r = player.rewind;
+    if (r == null) return;
+    await player.seekBehindLive(r.behind + d);
+    notifyListeners();
+  }
+
+  Future<void> forwardBy(Duration d) async {
+    final r = player.rewind;
+    if (r == null) return;
+    await player.seekBehindLive(r.behind - d);
+    notifyListeners();
+  }
+
+  Future<void> goLive() async {
+    if (player.rewind == null) return;
+    await player.seekBehindLive(Duration.zero);
+    notifyListeners();
+  }
+
+  /// Sleep timer: the last [sleepFade] fades the sound out, then it pauses (and puts the volume back).
+  static const sleepFade = Duration(seconds: 30);
+
+  /// True when the timer is "after this song" rather than a set time.
+  bool sleepAfterSong = false;
+  Timer? _fadeTimer;
+  int _fadeStep = 0;
+
   void setSleepTimer(Duration? d) {
-    _sleepTimer?.cancel();
+    _cancelSleep();
     if (d == null) {
-      sleepAt = null;
       _toast('Sleep timer off');
     } else {
       sleepAt = now().add(d);
-      _sleepTimer = Timer(d, () {
-        sleepAt = null;
-        unawaited(player.pause());
-        unawaited(ambient?.stopAll());
-        for (final l in AmbientLayer.values) {
-          ambientLevels[l] = 0;
-        }
-        _toast('Sleep timer: paused');
-        if (!_disposed) notifyListeners();
-      });
-      _toast('Sleeping in ${d.inMinutes} min');
+      final fadeIn = d - sleepFade;
+      if (fadeIn > Duration.zero) {
+        _sleepTimer = Timer(fadeIn, _startFade);
+      } else {
+        _startFade(over: d);
+      }
+      _toast('Sleeping in ${d.inMinutes < 1 ? 1 : d.inMinutes} min, fading out at the end');
     }
     notifyListeners();
+  }
+
+  /// Fades out and pauses when the song on the air changes (needs a station that sends song titles).
+  void setSleepAfterSong() {
+    _cancelSleep();
+    if (song == null) {
+      _toast('This station doesn’t say what’s playing, so pick a time instead');
+    } else {
+      sleepAfterSong = true;
+      _toast('Sleeping after “${song!.display}”');
+    }
+    notifyListeners();
+  }
+
+  void _cancelSleep() {
+    final fading = _fadeTimer != null;
+    _sleepTimer?.cancel();
+    _fadeTimer?.cancel();
+    _sleepTimer = null;
+    _fadeTimer = null;
+    sleepAt = null;
+    sleepAfterSong = false;
+    if (fading) unawaited(player.setVolume(1));
+  }
+
+  void _startFade({Duration over = sleepFade}) {
+    _sleepTimer?.cancel();
+    _fadeTimer?.cancel();
+    final steps = (over.inMilliseconds / 1000).ceil().clamp(1, 60);
+    _fadeStep = 0;
+    _fadeTimer = Timer.periodic(Duration(milliseconds: over.inMilliseconds ~/ steps), (t) {
+      _fadeStep++;
+      final v = 1 - _fadeStep / steps;
+      unawaited(player.setVolume(v < 0 ? 0 : v));
+      for (final l in AmbientLayer.values) {
+        if ((ambientLevels[l] ?? 0) > 0) unawaited(ambient?.setLevel(l, (ambientLevels[l] ?? 0) * (v < 0 ? 0 : v)));
+      }
+      if (_fadeStep >= steps) {
+        t.cancel();
+        _fadeTimer = null;
+        _sleepDone();
+      }
+    });
+  }
+
+  void _sleepDone() {
+    sleepAt = null;
+    sleepAfterSong = false;
+    unawaited(player.pause().then((_) => player.setVolume(1)));
+    unawaited(ambient?.stopAll());
+    for (final l in AmbientLayer.values) {
+      ambientLevels[l] = 0;
+    }
+    _toast('Sleep timer: paused');
+    if (!_disposed) notifyListeners();
   }
 
   void clearRecent() {

@@ -7,6 +7,7 @@ import 'package:skyband/data/catalogue.dart';
 import 'package:skyband/models/place.dart';
 import 'package:skyband/services/ambient.dart';
 import 'package:skyband/services/player.dart';
+import 'package:skyband/services/station_probe.dart';
 import 'package:skyband/state/app_state.dart';
 
 import 'fakes.dart';
@@ -519,6 +520,100 @@ void main() {
         expect(s.failed, contains('a'));
         expect(s.current!.id, 'b');
       });
+    });
+  });
+
+  group('quick wins', () {
+    test('sleep timer fades the volume out over the last 30 s, then pauses and restores it', () {
+      fakeAsync((fa) {
+        late AppState s;
+        make().then((v) => s = v);
+        fa.flushMicrotasks();
+        s.setSleepTimer(const Duration(minutes: 10));
+        fa.elapse(const Duration(minutes: 9, seconds: 29));
+        expect(player.volumes, isEmpty);
+        fa.elapse(const Duration(seconds: 15));
+        expect(player.volumes.last, lessThan(1));
+        expect(player.volumes.last, greaterThan(0));
+        expect(player.log, isNot(contains('pause')));
+        fa.elapse(const Duration(seconds: 20));
+        fa.flushMicrotasks();
+        expect(player.log, contains('pause'));
+        expect(player.volumes.last, 1, reason: 'volume back for next time');
+        expect(s.sleepAt, isNull);
+      });
+    });
+
+    test('turning the timer off mid-fade puts the volume back', () {
+      fakeAsync((fa) {
+        late AppState s;
+        make().then((v) => s = v);
+        fa.flushMicrotasks();
+        s.setSleepTimer(const Duration(minutes: 1));
+        fa.elapse(const Duration(seconds: 45));
+        s.setSleepTimer(null);
+        fa.flushMicrotasks();
+        expect(player.volumes.last, 1);
+        fa.elapse(const Duration(minutes: 2));
+        expect(player.log, isNot(contains('pause')));
+      });
+    });
+
+    test('"after this song" waits for the next title, then fades out', () {
+      fakeAsync((fa) {
+        late AppState s;
+        make().then((v) => s = v);
+        fa.flushMicrotasks();
+        s.setSleepAfterSong();
+        expect(s.sleepAfterSong, isFalse, reason: 'no song on the air yet');
+        s.playFrom(s.stations, s.stations.first);
+        fa.flushMicrotasks();
+        player.status.add(PlayerStatus.playing);
+        player.title.add('Geese - Taxes');
+        fa.flushMicrotasks();
+        s.setSleepAfterSong();
+        expect(s.sleepAfterSong, isTrue);
+        player.title.add('Geese - Taxes');
+        fa.elapse(const Duration(seconds: 30));
+        expect(player.log, isNot(contains('pause')));
+        player.title.add('Big Thief - Vampire Empire');
+        fa.elapse(const Duration(seconds: 10));
+        expect(player.log, contains('pause'));
+        expect(s.sleepAfterSong, isFalse);
+      });
+    });
+
+    test('a pasted stream is saved, pinned to the map place, and listed with the stations there', () async {
+      final s = await make();
+      final st = s.addCustomStation(const ProbedStream(url: 'https://pv.example/live', name: 'Persian Vibe', codec: 'MP3', bitrate: 192), genre: 'Persian');
+      expect(st.isCustom, isTrue);
+      expect(st.name, 'Persian Vibe');
+      expect(st.tags, 'persian');
+      expect(st.countryCode, 'IN');
+      expect(st.hasGeo, isTrue);
+      expect(s.favorites.first, st);
+      expect(s.stations.first, st);
+      await s.loadStations();
+      expect(s.stations.first, st, reason: 'still on the map after a reload');
+      final again = s.addCustomStation(const ProbedStream(url: 'https://pv.example/live'), name: 'PV', pinHere: false);
+      expect(s.favorites.where((f) => f.isCustom).length, 1, reason: 'same link replaces, not duplicates');
+      expect(again.hasGeo, isFalse);
+    });
+
+    test('rewind goes back from where you are, forward, and back to live; the setting reaches the player', () async {
+      final s = await make();
+      expect(s.rewind, isNull);
+      await s.rewindBy(const Duration(seconds: 30));
+      expect(player.seeks, isEmpty, reason: 'nothing to rewind');
+      player.rewindInfo = const RewindInfo(available: Duration(minutes: 5), behind: Duration.zero);
+      await s.rewindBy(const Duration(seconds: 30));
+      await s.rewindBy(const Duration(seconds: 30));
+      await s.forwardBy(const Duration(seconds: 30));
+      await s.goLive();
+      expect(player.seeks, const [Duration(seconds: 30), Duration(seconds: 60), Duration(seconds: 30), Duration.zero]);
+      s.setRewindOn(false);
+      expect(player.rewindOn, isFalse);
+      expect(s.store.getBool('skyband_rewind'), isFalse);
     });
   });
 }
