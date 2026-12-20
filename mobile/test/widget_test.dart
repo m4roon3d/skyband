@@ -61,7 +61,9 @@ void main() {
     expect(state.passport.single.country, 'India');
     await tester.tap(find.byKey(const Key('mini-player')));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Ambient mixer'), 300, scrollable: find.ancestor(of: find.byKey(const Key('ai-panel')), matching: find.byType(Scrollable)).first);
     expect(find.text('Ambient mixer'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Auto-skip dead streams'), 300, scrollable: find.ancestor(of: find.byKey(const Key('ai-panel')), matching: find.byType(Scrollable)).first);
     expect(find.text('Auto-skip dead streams'), findsOneWidget);
     await stopPlayback(tester, player);
   });
