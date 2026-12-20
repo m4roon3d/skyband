@@ -8,6 +8,7 @@ import '../services/player.dart';
 import 'agent.dart';
 import 'common.dart';
 import 'for_you.dart';
+import 'rewind_bar.dart';
 import 'song_panel.dart';
 
 Future<void> showNowPlaying(BuildContext context) => Navigator.of(context).push(PageRouteBuilder<void>(
@@ -136,6 +137,7 @@ class NowPlayingScreen extends StatelessWidget {
               const SizedBox(width: 22),
               IconButton(iconSize: 34, tooltip: 'Next station', onPressed: () => AppScope.read(context).next(), icon: Icon(Icons.skip_next_rounded, color: p.text)),
             ]),
+            const RewindBar(),
             const SizedBox(height: 18),
             Row(children: [
               _Tool(icon: fav ? Icons.favorite : Icons.favorite_border, label: fav ? 'Saved' : 'Save', active: fav, onTap: () => AppScope.read(context).toggleFavorite(s)),
@@ -146,8 +148,8 @@ class NowPlayingScreen extends StatelessWidget {
               ),
               _Tool(
                 icon: Icons.bedtime_outlined,
-                label: sleepLeft == null ? 'Sleep' : 'Sleep · ${sleepLeft.inMinutes + 1}m',
-                active: sleepLeft != null,
+                label: app.sleepAfterSong ? 'Sleep · song' : sleepLeft == null ? 'Sleep' : 'Sleep · ${sleepLeft.inMinutes + 1}m',
+                active: sleepLeft != null || app.sleepAfterSong,
                 onTap: () => _pickSleep(context),
               ),
               _Tool(
@@ -227,12 +229,28 @@ class NowPlayingScreen extends StatelessWidget {
       context: context,
       builder: (c) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            key: const Key('sleep-after-song'),
+            leading: const Icon(Icons.music_note_outlined),
+            title: const Text('After this song'),
+            subtitle: Text(app.song == null ? 'Needs a station that shows song titles' : app.song!.display, maxLines: 1, overflow: TextOverflow.ellipsis),
+            enabled: app.song != null,
+            onTap: () => Navigator.pop(c, -1),
+          ),
           for (final m in const [15, 30, 60, 90]) ListTile(title: Text('$m minutes'), onTap: () => Navigator.pop(c, m)),
-          if (app.sleepAt != null) ListTile(title: Text('Turn off', style: TextStyle(color: app.palette.rose)), onTap: () => Navigator.pop(c, 0)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text('The sound fades out gently over the last 30 seconds.', style: TextStyle(fontSize: 12, color: app.palette.muted)),
+          ),
+          if (app.sleepAt != null || app.sleepAfterSong) ListTile(title: Text('Turn off', style: TextStyle(color: app.palette.rose)), onTap: () => Navigator.pop(c, 0)),
         ]),
       ),
     );
     if (choice == null) return;
+    if (choice == -1) {
+      app.setSleepAfterSong();
+      return;
+    }
     app.setSleepTimer(choice == 0 ? null : Duration(minutes: choice));
   }
 

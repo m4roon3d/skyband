@@ -44,6 +44,9 @@ class Station {
   bool get isHls => RegExp(r'\.m3u8(\?|$)', caseSensitive: false).hasMatch(url) || codec.toUpperCase() == 'HLS';
   bool get isFeatured => id.startsWith('featured-');
 
+  /// A stream you added yourself (pasted link).
+  bool get isCustom => id.startsWith('custom-');
+
   Band get band => detectBand(name, tags);
 
   /// "Bengaluru, India" style subtitle.

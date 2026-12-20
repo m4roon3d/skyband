@@ -136,8 +136,27 @@ class FakePlayer implements RadioPlayer {
     }
   }
 
+  final volumes = <double>[];
+
   @override
-  Future<void> setVolume(double v) async {}
+  Future<void> setVolume(double v) async => volumes.add(v);
+
+  RewindInfo? rewindInfo;
+  bool rewindOn = true;
+  final seeks = <Duration>[];
+
+  @override
+  RewindInfo? get rewind => rewindInfo;
+
+  @override
+  Future<void> seekBehindLive(Duration behind) async {
+    seeks.add(behind);
+    final r = rewindInfo;
+    if (r != null) rewindInfo = RewindInfo(available: r.available, behind: behind);
+  }
+
+  @override
+  set rewindEnabled(bool v) => rewindOn = v;
 
   @override
   Future<void> dispose() async {}

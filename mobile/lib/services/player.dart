@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:just_audio/just_audio.dart';
 
 import '../models/station.dart';
+import 'live_buffer.dart';
 
 enum PlayerStatus { idle, loading, playing, paused, error }
 
@@ -26,12 +27,32 @@ abstract class RadioPlayer {
   Future<void> previous();
   Future<void> setVolume(double v);
   Future<void> dispose();
+
+  /// Rewind state for the playing station (null when it can't be rewound).
+  RewindInfo? get rewind;
+
+  /// Plays from [behind] the live edge (zero: back to live).
+  Future<void> seekBehindLive(Duration behind);
+
+  /// Keep the last minutes of supported streams in memory so they can be rewound.
+  set rewindEnabled(bool v);
+}
+
+/// How far back the playing station can go, and how far behind live it is.
+class RewindInfo {
+  const RewindInfo({required this.available, required this.behind});
+  final Duration available;
+  final Duration behind;
+  bool get isLive => behind.inSeconds < 3;
 }
 
 /// The audio engine. The notification, lock-screen, headset and home-screen widget controls
 /// come from [SkybandAudioHandler] (audio_service), which mirrors AppState rather than this class.
 class JustAudioRadioPlayer implements RadioPlayer {
   JustAudioRadioPlayer() {
+    _hub.onTitle = (st, t) {
+      if (_queue.length > _at && _queue[_at].id == st.id) _title.add(t);
+    };
     _subs.add(_player.playerStateStream.listen((s) {
       if (_errored && s.processingState == ProcessingState.idle) return;
       _errored = false;
@@ -39,7 +60,13 @@ class JustAudioRadioPlayer implements RadioPlayer {
     }));
     _subs.add(_player.icyMetadataStream.listen((m) => _title.add(m?.info?.title)));
     _subs.add(_player.currentIndexStream.listen((i) {
-      if (!_holdIndex) _index.add(i);
+      if (_holdIndex) return;
+      if (i != null && i != _at) {
+        _at = i;
+        _behind = Duration.zero;
+        _pausedAt = null;
+      }
+      _index.add(i);
     }));
     // A live stream "ending" (server closed the connection) must not roll on to the next station:
     // go back and reconnect to the same one.
@@ -56,6 +83,12 @@ class JustAudioRadioPlayer implements RadioPlayer {
     }));
     _subs.add(_player.playbackEventStream.listen((_) {}, onError: (Object e, StackTrace _) {
       lastError = '$e';
+      // The rewind path couldn't read this station (some servers only talk to the system player):
+      // play it the normal way instead, before reporting anything.
+      if (_queue.length > _at && _tapped(_queue[_at]) && _direct.add(_queue[_at].id)) {
+        unawaited(_reload(Duration.zero));
+        return;
+      }
       _errored = true;
       _emit(PlayerStatus.error);
     }));
@@ -106,7 +139,66 @@ class JustAudioRadioPlayer implements RadioPlayer {
     }
   }
 
-  static AudioSource _source(Station s) => AudioSource.uri(Uri.parse(s.url), tag: s.id);
+  final LiveHub _hub = LiveHub();
+  List<Station> _queue = const [];
+  int _at = 0;
+  final Set<String> _direct = {};
+  bool _rewindOn = true;
+  Duration _behind = Duration.zero;
+  DateTime? _pausedAt;
+  Timer? _idle;
+
+  @override
+  set rewindEnabled(bool v) {
+    if (v == _rewindOn) return;
+    _rewindOn = v;
+    if (!v) _hub.closeAll();
+  }
+
+  bool _tapped(Station s) => _rewindOn && !_direct.contains(s.id) && rewindEligible(s);
+
+  AudioSource _source(Station s, {Duration behind = Duration.zero}) =>
+      _tapped(s) ? LiveTapSource(s, _hub, behind: behind) : AudioSource.uri(Uri.parse(s.url), tag: s.id);
+
+  @override
+  RewindInfo? get rewind {
+    if (_queue.length <= _at) return null;
+    final f = _hub.feedOf(_queue[_at]);
+    if (f == null || !f.rewindable) return null;
+    final avail = f.available;
+    var b = _behind + (_pausedAt == null ? Duration.zero : DateTime.now().difference(_pausedAt!));
+    if (b > avail) b = avail;
+    return RewindInfo(available: avail, behind: b);
+  }
+
+  @override
+  Future<void> seekBehindLive(Duration behind) async {
+    final info = rewind;
+    if (info == null) return;
+    var b = behind < Duration.zero ? Duration.zero : behind;
+    if (b > info.available) b = info.available;
+    await _reload(b);
+  }
+
+  /// Rebuilds the queue with the current station starting [behind] live, and plays.
+  Future<void> _reload(Duration behind) async {
+    if (_queue.length <= _at) return;
+    _holdIndex = true;
+    _errored = false;
+    _emit(PlayerStatus.loading);
+    final children = [for (var i = 0; i < _queue.length; i++) i == _at ? _source(_queue[i], behind: behind) : _source(_queue[i])];
+    try {
+      // ignore: deprecated_member_use
+      await _player.setAudioSource(ConcatenatingAudioSource(children: children), initialIndex: _at);
+      _behind = behind;
+      _pausedAt = null;
+    } catch (e) {
+      lastError = '$e';
+    }
+    _holdIndex = false;
+    _index.add(_at);
+    unawaited(play());
+  }
 
   @override
   Stream<PlayerStatus> get statusStream => _status.stream;
@@ -121,9 +213,15 @@ class JustAudioRadioPlayer implements RadioPlayer {
   Future<void> load(List<Station> queue, int index) async {
     _errored = false;
     _emit(PlayerStatus.loading);
+    _queue = List.of(queue);
+    _at = index;
+    _behind = Duration.zero;
+    _pausedAt = null;
+    _idle?.cancel();
+    if (queue.length > index && _hub.feedOf(queue[index]) == null) _hub.closeAll();
     try {
       // ignore: deprecated_member_use
-      await _player.setAudioSource(ConcatenatingAudioSource(children: queue.map(_source).toList()), initialIndex: index);
+      await _player.setAudioSource(ConcatenatingAudioSource(children: [for (final s in queue) _source(s)]), initialIndex: index);
     } catch (e) {
       lastError = '$e';
       _errored = true;
@@ -144,6 +242,17 @@ class JustAudioRadioPlayer implements RadioPlayer {
 
   @override
   Future<void> play() async {
+    _idle?.cancel();
+    final p = _pausedAt;
+    if (p != null) {
+      _pausedAt = null;
+      if (_queue.length > _at && _hub.feedOf(_queue[_at]) == null && _tapped(_queue[_at])) {
+        // Paused so long the memory was let go: start again at live.
+        await _reload(Duration.zero);
+        return;
+      }
+      _behind += DateTime.now().difference(p);
+    }
     // No synthetic "loading" here: the engine reports loading/buffering/ready itself.
     unawaited(_player.play().catchError((Object e) {
       lastError = '$e';
@@ -152,11 +261,23 @@ class JustAudioRadioPlayer implements RadioPlayer {
     }));
   }
 
+  /// Pausing keeps recording (so play carries on from where you paused), up to the length of the memory.
   @override
-  Future<void> pause() => _player.pause();
+  Future<void> pause() async {
+    _pausedAt ??= DateTime.now();
+    _idle?.cancel();
+    _idle = Timer(const Duration(minutes: 15), _hub.closeAll);
+    await _player.pause();
+  }
 
   @override
-  Future<void> stop() => _player.stop();
+  Future<void> stop() async {
+    _idle?.cancel();
+    _pausedAt = null;
+    _behind = Duration.zero;
+    _hub.closeAll();
+    await _player.stop();
+  }
 
   @override
   Future<void> next() async {
@@ -181,6 +302,8 @@ class JustAudioRadioPlayer implements RadioPlayer {
 
   @override
   Future<void> dispose() async {
+    _idle?.cancel();
+    _hub.closeAll();
     for (final s in _subs) {
       await s.cancel();
     }

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../state/app_state.dart';
+import 'add_station.dart';
 import 'agent.dart';
 import 'appearance.dart';
 import 'backup.dart';
@@ -66,7 +67,22 @@ class LibraryScreen extends StatelessWidget {
             ),
           ],
           body: TabBarView(children: [
-            StationListView(stations: app.favorites, emptyText: 'Tap the heart on any station to save it here.'),
+            StationListView(
+              stations: app.favorites,
+              emptyText: 'Tap the heart on any station to save it here.',
+              header: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: OutlinedButton.icon(
+                    key: const Key('add-station'),
+                    onPressed: () => showAddStation(context),
+                    icon: const Icon(Icons.add_link_rounded, size: 18),
+                    label: const Text('Add a station'),
+                  ),
+                ),
+              ),
+            ),
             StationListView(
               stations: app.recent,
               emptyText: 'Stations you play show up here.',

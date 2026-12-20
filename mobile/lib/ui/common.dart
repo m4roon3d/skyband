@@ -326,6 +326,20 @@ class PlayerBar extends StatelessWidget {
                   Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: err ? p.rose : p.muted)),
                 ]),
               ),
+              if (app.sleepAt != null || app.sleepAfterSong)
+                Tooltip(
+                  message: 'Sleep timer',
+                  child: Padding(
+                    key: const Key('mini-sleep'),
+                    padding: const EdgeInsets.only(right: 4),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.bedtime, size: 15, color: p.gold),
+                      const SizedBox(width: 2),
+                      Text(app.sleepAt == null ? 'song' : '${app.sleepAt!.difference(app.now()).inMinutes + 1}m',
+                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: p.gold)),
+                    ]),
+                  ),
+                ),
               const PlayPauseButton(size: 42),
               IconButton(tooltip: 'Next', icon: Icon(Icons.skip_next, color: p.text), onPressed: () => AppScope.read(context).next()),
             ]),

@@ -100,6 +100,39 @@ void main() {
     expect(good, greaterThanOrEqualTo(3), reason: 'most featured streams should play ~40 s straight');
   });
 
+  testWidgets('rewind: the memory fills, going back 20 s keeps playing, and Go live returns', (tester) async {
+    final s = featuredStations.firstWhere((x) => x.id == 'featured-soma-groove');
+    await tester.runAsync(() async {
+      await player.load([s], 0);
+      await player.play();
+      await Future<void>.delayed(const Duration(seconds: 30));
+      final r1 = player.rewind;
+      print('SB|REWIND after 30s: available=${r1?.available.inSeconds}s behind=${r1?.behind.inSeconds}s pos=${player.raw.position.inSeconds}s lastError=${player.lastError}');
+      expect(r1, isNotNull, reason: 'SomaFM MP3 should go through the rewind memory');
+      expect(r1!.available.inSeconds, greaterThanOrEqualTo(20));
+      await player.seekBehindLive(const Duration(seconds: 20));
+      await Future<void>.delayed(const Duration(seconds: 12));
+      final r2 = player.rewind;
+      final pos = player.raw.position;
+      print('SB|REWIND after going back: behind=${r2?.behind.inSeconds}s state=${player.raw.processingState.name} playing=${player.raw.playing} pos=${pos.inSeconds}s');
+      expect(player.raw.playing, isTrue);
+      expect(pos.inSeconds, greaterThanOrEqualTo(5), reason: 'kept playing from the memory');
+      expect(r2!.isLive, isFalse);
+      await player.pause();
+      await Future<void>.delayed(const Duration(seconds: 5));
+      await player.play();
+      await Future<void>.delayed(const Duration(seconds: 3));
+      print('SB|REWIND after 5s pause: behind=${player.rewind?.behind.inSeconds}s');
+      expect(player.rewind!.behind.inSeconds, greaterThanOrEqualTo(24));
+      await player.seekBehindLive(Duration.zero);
+      await Future<void>.delayed(const Duration(seconds: 8));
+      print('SB|REWIND live again: behind=${player.rewind?.behind.inSeconds}s playing=${player.raw.playing} pos=${player.raw.position.inSeconds}s');
+      expect(player.rewind!.isLive, isTrue);
+      expect(player.raw.playing, isTrue);
+      await player.stop();
+    });
+  });
+
   testWidgets('AIR (HLS) streams start and keep playing', (tester) async {
     await tester.runAsync(() async {
       final air = await RadioBrowserApi().airStations();
