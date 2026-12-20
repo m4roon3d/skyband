@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../services/ai_listen.dart';
+import '../services/dj.dart';
 import 'common.dart';
+import 'themed_tour.dart';
 
 /// Now Playing › AI: what did I miss, song meaning, skip ads (and the DJ and song catcher switches).
 class AiPanel extends StatelessWidget {
@@ -147,5 +149,34 @@ class AiPanel extends StatelessWidget {
       );
 }
 
-/// Chips added by later features (the DJ, song catcher). Empty for now.
-List<Widget> extraAiChips(BuildContext context) => const [];
+/// The DJ (off → World Tour only → always) and themed tours.
+List<Widget> extraAiChips(BuildContext context) {
+  final app = AppScope.of(context);
+  final next = {DjMode.off: DjMode.tour, DjMode.tour: DjMode.always, DjMode.always: DjMode.off};
+  return [
+    FilterChip(
+      key: const Key('ai-dj'),
+      avatar: app.djTalking ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.record_voice_over_outlined, size: 16),
+      label: Text(switch (app.djMode) { DjMode.off => 'DJ', DjMode.tour => 'DJ · tours', DjMode.always => 'DJ · always' }),
+      selected: app.djMode != DjMode.off,
+      onSelected: (_) {
+        final m = next[app.djMode]!;
+        AppScope.read(context).setDjMode(m);
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+          content: Text(switch (m) {
+            DjMode.off => 'DJ off',
+            DjMode.tour => 'The DJ introduces each World Tour stop',
+            DjMode.always => 'The DJ chats every few songs and at tour stops',
+          }),
+          duration: const Duration(seconds: 2),
+        ));
+      },
+    ),
+    ActionChip(
+      key: const Key('ai-themed-tour'),
+      avatar: app.tourPlanBusy ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.route_outlined, size: 16),
+      label: const Text('Themed tour'),
+      onPressed: app.tourPlanBusy ? null : () => showThemedTour(context),
+    ),
+  ];
+}

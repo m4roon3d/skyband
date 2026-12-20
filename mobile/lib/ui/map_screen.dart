@@ -6,6 +6,7 @@ import '../data/catalogue.dart';
 import '../models/place.dart';
 import '../state/app_state.dart';
 import 'common.dart';
+import 'themed_tour.dart';
 import 'globe.dart';
 import 'lists.dart';
 import 'search.dart';
@@ -290,10 +291,15 @@ class _TourCard extends StatelessWidget {
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('WORLD TOUR · STOP ${app.tourStopNumber}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.8, color: p.accent)),
+                Text('${(app.themedTour?.title ?? 'World Tour').toUpperCase()} · STOP ${app.tourStopNumber}${app.themedTour == null ? '' : ' OF ${app.themedTour!.stops.length}'}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 0.8, color: p.accent)),
                 Text('${app.place.city}, ${app.place.country}',
                     maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: p.text)),
                 Text('${t.label} · ${t.period}${from == null ? '' : ' · from $from'}', style: TextStyle(fontSize: 12, color: p.muted)),
+                if (app.tourNote != null && app.tourNote!.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(app.tourNote!, key: const Key('tour-note'), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: p.soft)),
+                  ),
               ]),
             ),
           ]),
@@ -421,6 +427,7 @@ class _JourneyBar extends StatelessWidget {
           chip('Follow the Night', Icons.nightlight_outlined, p.sky, () => AppScope.read(context).followTheNight()),
           chip('Golden Hour', Icons.wb_twilight, p.gold, () => AppScope.read(context).goldenHour()),
           chip('Moods', Icons.tune, p.accent, () => showMoodPicker(context)),
+          if (!app.tourActive) chip('Themed tour', Icons.route_outlined, p.accent, () => showThemedTour(context), key: const Key('themed-tour')),
         ],
       ),
     );

@@ -12,6 +12,7 @@ import 'services/album_art.dart';
 import 'services/ambient.dart';
 import 'services/art.dart';
 import 'services/cast.dart';
+import 'services/dj.dart';
 import 'services/device.dart';
 import 'services/error_log.dart';
 import 'services/song.dart';
@@ -52,10 +53,11 @@ Future<void> main() async {
     ),
   );
   final device = MethodChannelDeviceBridge();
+  final store = await Store.open();
   final state = AppState(
     api: RadioBrowserApi(),
     player: JustAudioRadioPlayer(),
-    store: await Store.open(),
+    store: store,
     locate: deviceLocation,
     ambient: AudioplayersMixer(),
     nowPlaying: NowPlayingClient(),
@@ -66,6 +68,7 @@ Future<void> main() async {
     linkClient: SongLinkClient(),
     deezerClient: DeezerClient(),
     caster: MethodChannelCaster(),
+    djVoice: DjVoice(() => store.getString(AppState.geminiKeyPref) ?? ''),
     // A token can be built in at release time (GitHub secret AUDD_API_TOKEN) or set in Settings.
     recognizer: _auddToken.isEmpty ? null : AuddRecognizer(_auddToken),
   );
