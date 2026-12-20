@@ -25,6 +25,8 @@ const HOOK = `
 window.__sb = {
   state, dom, ANCHOR_PLACES, pickDestination, nowPlayingSource, containsWord, MOODS, tuneMood, nextAlarmTime, fireAlarm, geocodePlace, buildShareUrl, formatListen, recordListening, loadStats, FALLBACK_STATIONS, FEATURED_STATIONS, AIR_QUERIES, isAirStation, loadAirStations, openAirTab, RADIO_MIRRORS, KNOWN_GENRES, FONT_THEMES,
   GLOBAL_CITY_ALIASES, COUNTRY_TERRESTRIAL_SEEDS,
+  THEMES, applyTheme, accentColor, normaliseStreamLink, streamFromPlaylist, checkStreamLink, addCustomStation, openAddStation,
+  guessVibe, vibeQueries, applySharedLink, vibePlanFromText, planVibe, askVibe, sleepOnSongChange, castSupported, castCurrent,
   stripAccents, haversineKm, escapeHtml, mergeUnique, hashJitter, detectBroadcastBand,
   computeStreamReliability, normalizeStation, getLocalTimeInfo, getActivePlaceTerms,
   computeNightCircleGeoJson, isPointVisibleOnGlobe, getVisibleStations, renderSignalInline,
@@ -110,6 +112,7 @@ function jsonResponse(data, ok = true, status = 200) {
  * @param {object[]} [opts.swRegistrations]  existing registrations returned by getRegistrations()
  * @param {boolean|'reject'} [opts.serviceWorker]  fake navigator.serviceWorker (register calls land in app.sw.registered)
  * @param {boolean} [opts.hlsUnsupported]  Hls.isSupported() === false
+ * @param {(url:string, init:object) => any} [opts.extraFetch]  answers any other fetch (return a response object, or nothing)
  */
 async function loadApp(opts = {}) {
   const html = fs.readFileSync(INDEX_PATH, 'utf8');
@@ -165,6 +168,7 @@ async function loadApp(opts = {}) {
     }
     if (opts.nowPlaying && (u.startsWith('https://api.somafm.com/') || u.startsWith('https://api.kexp.org/'))) return jsonResponse(await opts.nowPlaying(u));
     if (u.startsWith('https://itunes.apple.com/')) return jsonResponse(opts.itunes ? await opts.itunes(new URL(u).searchParams) : { resultCount: 0, results: [] });
+    if (opts.extraFetch) { const r = await opts.extraFetch(u, init); if (r) return r; }
     throw new Error(`Unmocked fetch: ${u}`);
   };
 
