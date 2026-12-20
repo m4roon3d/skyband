@@ -213,19 +213,47 @@ class LiveFeed {
     if (!d.isCompleted) d.complete();
   }
 
-  /// Audio from absolute position [offset] onwards, then live as it arrives.
-  Stream<List<int>> readFrom(int offset) async* {
+  /// Audio from absolute position [offset] onwards, then live as it arrives. Cancelling is immediate,
+  /// even while waiting for new bytes (an async* generator would only notice at its next yield).
+  Stream<List<int>> readFrom(int offset) {
     var at = offset;
-    while (!closed) {
-      final b = _buf;
-      if (b != null && at < b.total) {
-        final chunk = b.read(at, 64 * 1024);
-        at = math.max(at, b.start) + chunk.length;
-        yield chunk;
-      } else {
-        await _data.future;
+    var cancelled = false;
+    late final StreamController<List<int>> c;
+    Future<void> pump() async {
+      while (!cancelled && !closed) {
+        // The player stopped reading (paused, buffer full): wait rather than pile bytes up in memory.
+        if (c.isPaused) {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          continue;
+        }
+        final b = _buf;
+        if (b != null && at < b.total) {
+          final chunk = b.read(at, 64 * 1024);
+          at = math.max(at, b.start) + chunk.length;
+          c.add(chunk);
+          await Future<void>.delayed(Duration.zero);
+        } else {
+          await Future.any([_data.future, _cancelled.future]);
+        }
       }
+      if (!c.isClosed) await c.close();
     }
+
+    c = StreamController<List<int>>(
+      onListen: () => unawaited(pump()),
+      onCancel: () {
+        cancelled = true;
+        _wakeReaders();
+      },
+    );
+    return c.stream;
+  }
+
+  Completer<void> _cancelled = Completer<void>();
+  void _wakeReaders() {
+    final x = _cancelled;
+    _cancelled = Completer<void>();
+    if (!x.isCompleted) x.complete();
   }
 
   void close() {
@@ -233,6 +261,7 @@ class LiveFeed {
     closed = true;
     _http?.close();
     _wake();
+    _wakeReaders();
     if (!_ready.isCompleted) _ready.completeError(StateError('closed'));
   }
 }
