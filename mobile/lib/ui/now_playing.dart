@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../services/ambient.dart';
 import '../services/player.dart';
 import 'agent.dart';
+import 'ai_panel.dart';
 import 'cast_sheet.dart';
 import 'common.dart';
 import 'for_you.dart';
@@ -169,6 +170,7 @@ class NowPlayingScreen extends StatelessWidget {
             ]),
             const SongPanel(),
             const CaptionsPanel(),
+            const AiPanel(),
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.fromLTRB(14, 12, 6, 6),

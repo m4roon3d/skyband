@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 
@@ -36,6 +37,17 @@ abstract class RadioPlayer {
 
   /// Keep the last minutes of supported streams in memory so they can be rewound.
   set rewindEnabled(bool v);
+
+  /// The last [length] of what you've heard (from the rewind memory), for "What did I miss?". Null when the
+  /// station isn't in memory or less than [minimum] has been heard.
+  RecentAudio? recentAudio(Duration length, {int maxBytes, Duration minimum});
+}
+
+class RecentAudio {
+  const RecentAudio(this.bytes, this.mime, this.length);
+  final Uint8List bytes;
+  final String mime;
+  final Duration length;
 }
 
 /// How far back the playing station can go, and how far behind live it is.
@@ -169,6 +181,21 @@ class JustAudioRadioPlayer implements RadioPlayer {
     var b = _behind + (_pausedAt == null ? Duration.zero : DateTime.now().difference(_pausedAt!));
     if (b > avail) b = avail;
     return RewindInfo(available: avail, behind: b);
+  }
+
+  @override
+  RecentAudio? recentAudio(Duration length, {int maxBytes = 9 * 1024 * 1024, Duration minimum = const Duration(seconds: 20)}) {
+    if (_queue.length <= _at) return null;
+    final f = _hub.feedOf(_queue[_at]);
+    if (f == null || !f.rewindable) return null;
+    final behind = rewind?.behind ?? Duration.zero;
+    final end = f.offsetBehind(behind);
+    var start = f.offsetBehind(behind + length);
+    if (end - start > maxBytes) start = end - maxBytes;
+    if (end - start < minimum.inMilliseconds * f.bytesPerSecond / 1000) return null;
+    final bytes = f.readRange(start, end);
+    final mime = f.contentType.toLowerCase().contains('aac') ? 'audio/aac' : 'audio/mp3';
+    return RecentAudio(bytes, mime, Duration(milliseconds: bytes.length * 1000 ~/ f.bytesPerSecond));
   }
 
   @override
