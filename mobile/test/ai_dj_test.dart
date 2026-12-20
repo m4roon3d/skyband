@@ -107,7 +107,7 @@ void main() {
       player.title.add('C - Three');
       await pumpEventQueue();
       expect(voice.said, hasLength(1), reason: 'not again so soon');
-      expect(ai.prompts.last, contains('Song starting now: B - Two'));
+      expect(ai.prompts.last, contains('Song starting now: B — Two'));
     });
   });
 }

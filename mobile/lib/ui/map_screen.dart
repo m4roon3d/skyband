@@ -423,11 +423,11 @@ class _JourneyBar extends StatelessWidget {
                 ),
               ),
             ),
-          if (!app.tourActive) chip('Themed tour', Icons.route_outlined, p.accent, () => showThemedTour(context), key: const Key('themed-tour')),
           chip('Spin', Icons.casino_outlined, p.accent2, () => AppScope.read(context).spin(), key: const Key('spin')),
           chip('Follow the Night', Icons.nightlight_outlined, p.sky, () => AppScope.read(context).followTheNight()),
           chip('Golden Hour', Icons.wb_twilight, p.gold, () => AppScope.read(context).goldenHour()),
           chip('Moods', Icons.tune, p.accent, () => showMoodPicker(context)),
+          if (!app.tourActive) chip('Themed tour', Icons.route_outlined, p.accent, () => showThemedTour(context), key: const Key('themed-tour')),
         ],
       ),
     );
