@@ -155,6 +155,44 @@
     .sig-bar:nth-child(2) { height: 5px; }
     .sig-bar:nth-child(3) { height: 7.5px; }
     .sig-bar:nth-child(4) { height: 10px; }
+
+    /* Themes (same six looks as the Android app). Midnight is the original design and sets nothing;
+       the others set --t-* variables from THEMES in the script and these rules repaint the interface with them. */
+    html[data-theme] body { background: var(--t-bg); color: var(--t-text); }
+    html[data-theme], html[data-theme] body { background-color: var(--t-bg); }
+    html[data-theme] :where(.frosted) { background: var(--t-surface); border-color: var(--t-line); }
+    html[data-theme] :where(.frosted-pop) { background: var(--t-pop); border-color: var(--t-line-strong); }
+    html[data-theme] .text-white, html[data-theme] .text-slate-100, html[data-theme] .text-slate-200,
+    html[data-theme] .hover\:text-white:hover, html[data-theme] .hover\:text-slate-200:hover { color: var(--t-text) !important; }
+    html[data-theme] .text-slate-300 { color: var(--t-soft) !important; }
+    html[data-theme] .text-slate-400, html[data-theme] .text-slate-500, html[data-theme] .text-slate-600 { color: var(--t-muted) !important; }
+    html[data-theme] .bg-white\/5, html[data-theme] .hover\:bg-white\/\[0\.05\]:hover { background-color: var(--t-tint-1) !important; }
+    html[data-theme] .bg-white\/10, html[data-theme] .hover\:bg-white\/10:hover, html[data-theme] .bg-white\/15, html[data-theme] .hover\:bg-white\/15:hover { background-color: var(--t-tint-2) !important; }
+    html[data-theme] .border-white\/10, html[data-theme] .ring-white\/10 { border-color: var(--t-line) !important; --tw-ring-color: var(--t-line) !important; }
+    html[data-theme] .bg-black\/50, html[data-theme] .bg-black\/40 { background-color: var(--t-field) !important; }
+    html[data-theme] .bg-slate-600, html[data-theme] .bg-slate-500 { background-color: var(--t-muted) !important; }
+    html[data-theme] .text-amber-300, html[data-theme] .text-amber-200, html[data-theme] .text-\[\#ff7a18\] { color: var(--t-accent) !important; }
+    html[data-theme] .text-\[\#2ee59d\] { color: var(--t-accent2) !important; }
+    html[data-theme] .bg-\[\#ff7a18\], html[data-theme] .hover\:bg-\[\#ff7a18\]:hover { background-color: var(--t-accent) !important; }
+    html[data-theme] .bg-\[\#ff7a18\]\/15, html[data-theme] .bg-\[\#ff7a18\]\/20 { background-color: var(--t-accent-15) !important; }
+    html[data-theme] .hover\:bg-\[\#ff7a18\]\/25:hover, html[data-theme] .hover\:bg-\[\#ff7a18\]\/35:hover { background-color: var(--t-accent-30) !important; }
+    html[data-theme] .bg-\[\#2ee59d\] { background-color: var(--t-accent2) !important; }
+    html[data-theme] .bg-\[\#2ee59d\]\/15, html[data-theme] .bg-\[\#2ee59d\]\/20 { background-color: var(--t-accent2-15) !important; }
+    html[data-theme] .border-\[\#ff7a18\], html[data-theme] .border-\[\#ff7a18\]\/60 { border-color: var(--t-accent) !important; }
+    html[data-theme] .text-slate-950, html[data-theme] .hover\:text-slate-950:hover { color: var(--t-on-accent) !important; }
+    html[data-theme] .from-\[\#ff7a18\] { --tw-gradient-from: var(--t-accent) !important; --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to) !important; }
+    html[data-theme] .to-\[\#f59e0b\] { --tw-gradient-to: var(--t-accent) !important; }
+    html[data-theme] .accent-\[\#ff7a18\] { accent-color: var(--t-accent) !important; }
+    html[data-theme] .shadow-orange-950\/60, html[data-theme] .shadow-orange-950\/50 { --tw-shadow-color: transparent !important; }
+    html[data-theme] select, html[data-theme] input { color: var(--t-text); }
+    html[data-theme] .country-path { fill: var(--t-land); stroke: var(--t-rim); }
+    html[data-theme] .country-path:hover { fill: var(--t-land-hover); }
+    html[data-theme] .sphere-ocean { fill: var(--t-ocean); stroke: var(--t-rim); }
+    html[data-theme] .graticule-path { stroke: var(--t-line); }
+    html[data-theme] .svg-radar-ring { stroke: var(--t-accent); }
+    html[data-theme] .leaflet-container { background: var(--t-ocean); }
+    .theme-swatch { position: relative; overflow: hidden; }
+    .theme-swatch[aria-pressed="true"] { outline: 2px solid var(--t-accent, #ff7a18); outline-offset: 1px; }
   </style>
 </head>
 <body class="h-[100dvh] w-full relative text-slate-100 select-none overflow-hidden">
@@ -284,6 +322,10 @@
         <div class="border-t border-white/10 pt-1.5 mt-1 px-2">
           <span class="block text-[10px] text-slate-500 px-1 mb-1">Mood radio · worldwide</span>
           <div id="mood-chips" class="flex flex-wrap gap-1"></div>
+          <form id="vibe-form" class="mt-1.5 flex items-center gap-1" autocomplete="off">
+            <input id="vibe-input" type="text" placeholder="Describe a vibe: “calm Tamil retro”" aria-label="Ask for a vibe" class="flex-1 min-w-0 bg-black/50 border border-white/10 rounded-lg px-2 py-1 text-[11px] text-slate-100 outline-none" />
+            <button id="btn-vibe" type="submit" class="press px-2 py-1 rounded-lg bg-[#ff7a18]/20 hover:bg-[#ff7a18]/35 text-[#ff7a18] text-[11px] font-bold inline-flex items-center gap-1"><i data-lucide="sparkles" class="w-3 h-3"></i>Go</button>
+          </form>
         </div>
         <div class="border-t border-white/10 pt-1.5 mt-1 px-2 flex flex-wrap gap-1">
           <span class="w-full text-[10px] text-slate-500 px-1 mb-0.5">Quick Hop</span>
@@ -319,6 +361,24 @@
             <button data-font="clean" type="button" class="font-opt-btn press px-2 py-1 rounded-lg text-[10.5px] font-medium border">Clean</button>
             <button data-font="studio" type="button" class="font-opt-btn press px-2 py-1 rounded-lg text-[10.5px] font-medium border">Studio</button>
             <button data-font="mono" type="button" class="font-opt-btn press px-2 py-1 rounded-lg text-[10.5px] font-medium border">Mono</button>
+          </div>
+        </div>
+        <div class="border-t border-white/10 pt-2.5">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[11px] font-semibold text-white">Theme</span>
+            <span id="active-theme-name" class="font-mono-tech text-[10px] text-amber-300">Midnight</span>
+          </div>
+          <div id="theme-switcher" class="grid grid-cols-3 gap-1"></div>
+        </div>
+        <div class="border-t border-white/10 pt-2.5 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold text-white">AI agent</span>
+            <span id="gemini-status" class="font-mono-tech text-[10px] text-slate-400">No key</span>
+          </div>
+          <p class="text-[10.5px] text-slate-400 leading-snug">Your own Gemini API key lets “Describe a vibe” understand any request. It stays in this browser. Without one, common words still work.</p>
+          <div class="flex gap-1">
+            <input id="gemini-key" type="password" autocomplete="off" placeholder="Gemini API key" class="flex-1 min-w-0 bg-black/50 border border-white/10 rounded-lg px-2 py-1 text-[11px] text-slate-100 outline-none" />
+            <button id="btn-gemini-save" type="button" class="press px-2 py-1 rounded-lg bg-white/10 hover:bg-white/15 text-[11px] font-semibold text-slate-100">Save</button>
           </div>
         </div>
         <div class="border-t border-white/10 pt-2.5">
@@ -444,7 +504,7 @@
 
   <!-- SURFACE 2: Sleek Floating Dynamic-Island Player Pill -->
   <div class="absolute left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-2rem)] max-w-[600px] pointer-events-none" style="bottom: max(1rem, env(safe-area-inset-bottom));">
-    <div class="pointer-events-auto frosted-pop rounded-full px-3 py-2 flex items-center justify-between gap-3 relative">
+    <div id="player-pill" class="pointer-events-auto frosted-pop rounded-full px-3 py-2 flex items-center justify-between gap-3 relative">
       <div class="flex items-center gap-2.5 min-w-0 flex-1 pl-1">
         <span id="player-led" class="w-2.5 h-2.5 rounded-full bg-slate-600 shrink-0"></span>
         <img id="player-art" alt="Album cover" class="hidden w-9 h-9 rounded-lg object-cover shrink-0 ring-1 ring-white/10" />
@@ -452,6 +512,7 @@
           <div class="flex items-center gap-2">
             <p id="player-title" class="font-display text-[13.5px] font-bold text-white truncate">Ready to Tune</p>
             <span id="player-signal-slot" class="shrink-0"></span>
+            <span id="pill-sleep" class="hidden shrink-0 font-mono-tech text-[10px] text-amber-300" title="Sleep timer"></span>
           </div>
           <p id="player-subtitle" class="text-[11px] text-slate-400 truncate">Drag to spin the globe or click any country</p>
         </div>
@@ -485,6 +546,7 @@
       <div id="player-more-popover" class="hidden absolute bottom-full right-0 mb-2.5 w-72 frosted-pop rounded-2xl p-3.5 z-50 space-y-3 text-xs max-h-[70vh] overflow-y-auto thin-scroll">
         <div id="song-panel" class="space-y-0.5"></div>
         <button id="btn-more-like" type="button" class="press w-full px-2 py-1.5 rounded-lg bg-[#2ee59d]/15 hover:bg-[#2ee59d]/25 text-[#2ee59d] text-[11px] font-bold inline-flex items-center justify-center gap-1.5"><i data-lucide="sparkles" class="w-3.5 h-3.5"></i>More like this station</button>
+        <button id="btn-cast" type="button" class="hidden press w-full px-2 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5"><i data-lucide="cast" class="w-3.5 h-3.5"></i>Cast to a speaker or TV</button>
         <div class="flex items-center gap-2.5">
           <button id="btn-mute" type="button" class="text-slate-300 hover:text-white"><i data-lucide="volume-2" class="w-4 h-4"></i></button>
           <input id="volume-slider" type="range" min="0" max="1" step="0.02" value="0.85" aria-label="Volume" class="flex-1 accent-[#ff7a18] cursor-pointer" />
@@ -507,7 +569,7 @@
           <div class="flex items-center gap-2">
             <span id="sleep-countdown" class="hidden font-mono-tech text-[11px] text-amber-300"></span>
             <select id="sleep-timer-select" aria-label="Sleep timer" class="bg-black/50 border border-white/10 rounded-lg px-2 py-0.5 text-[11px] text-slate-200 outline-none">
-              <option value="0">Off</option><option value="15">15m</option><option value="30">30m</option><option value="60">60m</option>
+              <option value="0">Off</option><option value="song">After this song</option><option value="15">15m</option><option value="30">30m</option><option value="60">60m</option><option value="90">90m</option>
             </select>
           </div>
         </div>
@@ -544,6 +606,27 @@
         <button id="btn-backup-restore" type="button" class="press w-full px-2 py-1.5 rounded-lg bg-[#2ee59d] text-slate-950 font-bold">Restore</button>
       </div>
       <p id="backup-msg" class="text-[11px] min-h-[1rem] text-slate-400"></p>
+    </div>
+  </div>
+
+  <div id="add-station-dialog" class="hidden fixed inset-0 z-[60] bg-black/60 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="add-station-title">
+    <div class="w-full max-w-sm frosted-pop rounded-2xl p-4 space-y-3 text-xs">
+      <div class="flex items-center justify-between">
+        <h2 id="add-station-title" class="text-sm font-bold text-white">Add a station</h2>
+        <button id="btn-close-add-station" type="button" aria-label="Close" class="press p-1 rounded-lg hover:bg-white/10 text-slate-300"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <p class="text-[11px] text-slate-400 leading-relaxed">Paste a stream link from a station’s website. Playlist links (.pls, .m3u) work when the site allows it.</p>
+      <div class="flex gap-1.5">
+        <input id="add-station-link" type="url" inputmode="url" autocomplete="off" placeholder="https://…" class="flex-1 min-w-0 bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-slate-100 outline-none" />
+        <button id="btn-add-station-check" type="button" class="press px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-slate-100 font-semibold">Check</button>
+      </div>
+      <p id="add-station-msg" class="text-[11px] min-h-[1rem] text-slate-400"></p>
+      <div id="add-station-found" class="hidden space-y-2">
+        <input id="add-station-name" type="text" placeholder="Name" class="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-slate-100 outline-none" />
+        <input id="add-station-genre" type="text" placeholder="Genre (optional)" class="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1.5 text-slate-100 outline-none" />
+        <label class="flex items-center gap-2 text-[11px] text-slate-300"><input id="add-station-pin" type="checkbox" checked class="accent-[#ff7a18]" /><span id="add-station-pin-label">Pin to the map’s place</span></label>
+        <button id="btn-add-station-save" type="button" class="press w-full px-2 py-1.5 rounded-lg bg-[#ff7a18] text-slate-950 font-bold">Save and play</button>
+      </div>
     </div>
   </div>
 
@@ -780,6 +863,9 @@
         airStations: [],
         airStatus: 'idle', // 'idle' | 'loading' | 'ready' | 'error'
         favorites: loadStored('atlasfm_favorites', []),
+        theme: loadStored('skyband_theme', 'midnight'),
+        sleepAfterSong: false,
+        sleepFadeId: null,
         tasteCounts: loadStored('atlasfm_taste', {}),
         passportCountries: loadStored('atlasfm_passport', []),
         recent: [],
@@ -961,20 +1047,20 @@
         if (!leafMap) return;
         if (leafPin) leafMap.removeLayer(leafPin);
         leafPin = window.L.circleMarker([state.location.lat, state.location.lng], {
-          radius: 8, color: '#fff7ed', weight: 2.5, fillColor: '#ff7a18', fillOpacity: 0.95
+          radius: 8, color: '#fff7ed', weight: 2.5, fillColor: accentColor(), fillOpacity: 0.95
         }).addTo(leafMap).bindTooltip(`${state.location.city}, ${state.location.country}`);
 
         if (leafArc) { leafMap.removeLayer(leafArc); leafArc = null; }
         if (state.flightArc && state.flightArc.length === 2) {
           const [[lng1, lat1], [lng2, lat2]] = state.flightArc;
-          leafArc = window.L.polyline([[lat1, lng1], [lat2, lng2]], { color: '#ff7a18', weight: 2, dashArray: '5 6', opacity: 0.85 }).addTo(leafMap);
+          leafArc = window.L.polyline([[lat1, lng1], [lat2, lng2]], { color: accentColor(), weight: 2, dashArray: '5 6', opacity: 0.85 }).addTo(leafMap);
         }
 
         leafStations.clearLayers();
         getVisibleStations().filter((st) => st.geo_lat != null && st.geo_long != null).slice(0, 150).forEach((st) => {
           const sig = computeStreamReliability(st);
           const isCur = state.currentStation && state.currentStation.stationuuid === st.stationuuid;
-          const fill = isCur ? '#ff7a18' : sig.tone === 'emerald' ? '#2ee59d' : sig.tone === 'sky' ? '#38bdf8' : sig.tone === 'amber' ? '#fbbf24' : '#fb7185';
+          const fill = isCur ? accentColor() : sig.tone === 'emerald' ? '#2ee59d' : sig.tone === 'sky' ? '#38bdf8' : sig.tone === 'amber' ? '#fbbf24' : '#fb7185';
           const m = window.L.circleMarker([st.geo_lat, st.geo_long], {
             radius: isCur ? 8.5 : 5.5, color: '#ffffff', weight: isCur ? 2 : 1, fillColor: fill, fillOpacity: 0.9
           });
@@ -1083,7 +1169,7 @@
           .join('path')
           .attr('d', geoPath)
           .attr('fill', 'none')
-          .attr('stroke', '#ff7a18')
+          .attr('stroke', accentColor())
           .attr('stroke-width', 2)
           .attr('stroke-dasharray', '5 5')
           .attr('opacity', 0.9)
@@ -1122,7 +1208,7 @@
           .attr('cy', (d) => { const pt = projection([d.geo_long, d.geo_lat]); return pt ? pt[1] : -999; })
           .attr('r', (d) => (state.currentStation && state.currentStation.stationuuid === d.stationuuid ? 7 : d.band !== 'web' ? 5 : 4))
           .attr('fill', (d) => {
-            if (state.currentStation && state.currentStation.stationuuid === d.stationuuid) return '#ff7a18';
+            if (state.currentStation && state.currentStation.stationuuid === d.stationuuid) return accentColor();
             const t = d.signal ? d.signal.tone : 'emerald';
             return t === 'emerald' ? '#2ee59d' : t === 'sky' ? '#38bdf8' : t === 'amber' ? '#fbbf24' : '#fb7185';
           })
@@ -1138,7 +1224,7 @@
         const pinG = gPin.selectAll('g.radar-marker').data(pinData);
         const pinEnter = pinG.enter().append('g').attr('class', 'radar-marker').attr('pointer-events', 'none');
         pinEnter.append('circle').attr('class', 'svg-radar-ring').attr('r', 8);
-        pinEnter.append('circle').attr('r', 6).attr('fill', '#ff7a18').attr('stroke', '#fff7ed').attr('stroke-width', 2);
+        pinEnter.append('circle').attr('r', 6).attr('fill', accentColor()).attr('stroke', '#fff7ed').attr('stroke-width', 2);
         pinEnter.merge(pinG).attr('transform', (pt) => `translate(${pt[0]},${pt[1]})`);
         pinG.exit().remove();
       }
@@ -1889,6 +1975,7 @@
         dom.recentCount.textContent = String(state.recent.length);
       }
 
+      const ADD_STATION_BTN = '<div class="px-1.5 pt-1 pb-1.5"><button id="btn-add-station" type="button" class="press px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-slate-200 inline-flex items-center gap-1.5">＋ Add a station</button></div>';
       function renderStationList() {
         updateControlsUI();
         if (state.activeTab === 'air' && state.airStatus === 'loading') {
@@ -1916,7 +2003,7 @@
             if (rf) rf.addEventListener('click', () => loadSuggestions(true));
             return;
           }
-          dom.stationList.innerHTML = `<div class="p-8 text-center text-slate-400 text-xs space-y-2.5"><p>${state.activeTab === 'favorites' ? 'No saved stations yet.' : state.activeTab === 'recent' ? 'No listening history yet.' : state.activeTab === 'air' ? (state.airStatus === 'error' ? 'Couldn’t reach All India Radio right now.' : 'No AIR stations matched.') : 'No signals matched.'}</p>${state.activeTab === 'air' && state.airStatus === 'error' ? '<button id="btn-retry-air" type="button" class="press px-3 py-1 rounded-full bg-[#ff7a18] text-slate-950 font-bold">Try again</button>' : ''}${state.activeTab === 'explore' ? '<button id="btn-reset-empty" type="button" class="press px-3 py-1 rounded-full bg-[#ff7a18] text-slate-950 font-bold">Reset Filters</button>' : ''}</div>`;
+          dom.stationList.innerHTML = (state.activeTab === 'favorites' ? ADD_STATION_BTN : '') + `<div class="p-8 text-center text-slate-400 text-xs space-y-2.5"><p>${state.activeTab === 'favorites' ? 'No saved stations yet.' : state.activeTab === 'recent' ? 'No listening history yet.' : state.activeTab === 'air' ? (state.airStatus === 'error' ? 'Couldn’t reach All India Radio right now.' : 'No AIR stations matched.') : 'No signals matched.'}</p>${state.activeTab === 'air' && state.airStatus === 'error' ? '<button id="btn-retry-air" type="button" class="press px-3 py-1 rounded-full bg-[#ff7a18] text-slate-950 font-bold">Try again</button>' : ''}${state.activeTab === 'explore' ? '<button id="btn-reset-empty" type="button" class="press px-3 py-1 rounded-full bg-[#ff7a18] text-slate-950 font-bold">Reset Filters</button>' : ''}</div>`;
           const rb = document.getElementById('btn-reset-empty');
           const ra = document.getElementById('btn-retry-air');
           if (ra) ra.addEventListener('click', () => openAirTab());
@@ -1928,7 +2015,8 @@
         const forYouHead = state.activeTab !== 'foryou' ? '' : state.similarSeed
           ? `<div class="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"><span class="text-slate-300 truncate">More like <b class="text-white">${escapeHtml(state.similarSeed.name)}</b></span><button id="btn-foryou-all" type="button" class="press text-[#2ee59d] font-semibold shrink-0">For you</button></div>`
           : `<div class="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"><span class="text-slate-400 truncate" id="foryou-sound">Your sound: ${escapeHtml(topKeys(currentTaste().tags, 4).join(', ') || '…')}</span><button id="btn-foryou-refresh" type="button" class="press text-[#2ee59d] font-semibold shrink-0">Refresh</button></div>`;
-        dom.stationList.innerHTML = forYouHead + list.map((st) => {
+        const favHead = state.activeTab === 'favorites' ? ADD_STATION_BTN : '';
+        dom.stationList.innerHTML = favHead + forYouHead + list.map((st) => {
           const isCurrent = state.currentStation && state.currentStation.stationuuid === st.stationuuid;
           const isFav = favIds.has(st.stationuuid);
           const sub = state.activeTab === 'foryou' && st.reason
@@ -2031,7 +2119,7 @@
           const text = String(await fetchNowPlayingText(src) || '').trim().slice(0, 140);
           if (seq !== nowPlayingSeq || !state.currentStation || state.currentStation.stationuuid !== uuid) return;
           if (!text) { if (state.nowPlaying) { state.nowPlaying = null; state.albumArt = null; updatePlayerUI(); } return; }
-          if (!state.nowPlaying || state.nowPlaying.uuid !== uuid || state.nowPlaying.text !== text) { state.nowPlaying = { uuid, text }; logSong(text); updatePlayerUI(); refreshAlbumArt(); }
+          if (!state.nowPlaying || state.nowPlaying.uuid !== uuid || state.nowPlaying.text !== text) { const had = state.nowPlaying && state.nowPlaying.uuid === uuid; state.nowPlaying = { uuid, text }; logSong(text); updatePlayerUI(); refreshAlbumArt(); if (had) sleepOnSongChange(); }
         } catch (_e) { /* offline / blocked: keep the normal subtitle */ }
       }
 
@@ -2111,18 +2199,67 @@
         loadStationsForScope(true);
       }
 
+      // Sleep timer: counts down, fades the sound out over the last 30 s, pauses, then puts the volume back.
+      // 'song' waits for the song on the air to change (stations that publish song names).
+      const SLEEP_FADE_S = 30;
+      function sleepLabel() {
+        if (state.sleepAfterSong) return 'after song';
+        const s = state.sleepSecondsLeft;
+        return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+      }
+      function renderSleep() {
+        const on = state.sleepAfterSong || state.sleepSecondsLeft > 0;
+        dom.sleepCountdown.classList.toggle('hidden', !on);
+        dom.sleepCountdown.textContent = on ? sleepLabel() : '';
+        const pill = document.getElementById('pill-sleep');
+        if (pill) { pill.classList.toggle('hidden', !on); pill.textContent = on ? `☾ ${state.sleepAfterSong ? 'song' : Math.ceil(state.sleepSecondsLeft / 60) + 'm'}` : ''; }
+      }
+      function stopSleepFade(restore) {
+        if (state.sleepFadeId) { clearInterval(state.sleepFadeId); state.sleepFadeId = null; if (restore) dom.audio.volume = Number(dom.volumeSlider ? dom.volumeSlider.value : 0.85) || 0.85; }
+      }
+      function startSleepFade(seconds) {
+        stopSleepFade(false);
+        const from = dom.audio.volume, steps = Math.max(1, Math.round(seconds));
+        let k = 0;
+        state.sleepFadeId = setInterval(() => {
+          k += 1;
+          dom.audio.volume = Math.max(0, from * (1 - k / steps));
+          if (k >= steps) {
+            clearInterval(state.sleepFadeId); state.sleepFadeId = null;
+            dom.audio.pause();
+            dom.audio.volume = from;
+            state.sleepSecondsLeft = 0; state.sleepAfterSong = false;
+            dom.sleepSelect.value = '0'; renderSleep();
+            stopAmbientFx();
+            showToast('Sleep timer finished');
+          }
+        }, 1000);
+      }
       function setSleepTimer(min) {
         if (state.sleepIntervalId) { clearInterval(state.sleepIntervalId); state.sleepIntervalId = null; }
-        state.sleepSecondsLeft = min * 60;
-        if (state.sleepSecondsLeft <= 0) { dom.sleepCountdown.classList.add('hidden'); return; }
-        dom.sleepCountdown.classList.remove('hidden');
-        const tick = () => { dom.sleepCountdown.textContent = `${String(Math.floor(state.sleepSecondsLeft / 60)).padStart(2, '0')}:${String(state.sleepSecondsLeft % 60).padStart(2, '0')}`; };
-        tick();
+        stopSleepFade(true);
+        state.sleepAfterSong = false;
+        if (min === 'song') {
+          const np = state.currentStation && state.nowPlaying && state.nowPlaying.uuid === state.currentStation.stationuuid ? state.nowPlaying.text : '';
+          state.sleepSecondsLeft = 0;
+          if (!np) { dom.sleepSelect.value = '0'; renderSleep(); showToast('This station doesn’t publish song names, so pick a time instead'); return; }
+          state.sleepAfterSong = true; renderSleep(); showToast('Sleeping after this song'); return;
+        }
+        state.sleepSecondsLeft = Math.max(0, Number(min) || 0) * 60;
+        renderSleep();
+        if (state.sleepSecondsLeft <= 0) return;
         state.sleepIntervalId = setInterval(() => {
-          state.sleepSecondsLeft -= 1;
-          if (state.sleepSecondsLeft <= 0) { clearInterval(state.sleepIntervalId); state.sleepIntervalId = null; dom.sleepSelect.value = '0'; dom.sleepCountdown.classList.add('hidden'); dom.audio.pause(); showToast('Sleep timer finished'); }
-          else tick();
+          state.sleepSecondsLeft = Math.max(0, state.sleepSecondsLeft - 1);
+          if (!state.sleepFadeId && state.sleepSecondsLeft <= SLEEP_FADE_S) startSleepFade(Math.max(1, state.sleepSecondsLeft));
+          if (state.sleepSecondsLeft <= 0) { clearInterval(state.sleepIntervalId); state.sleepIntervalId = null; }
+          renderSleep();
         }, 1000);
+      }
+      /** Called when the song on the air changes. */
+      function sleepOnSongChange() {
+        if (!state.sleepAfterSong || state.sleepFadeId) return;
+        state.sleepAfterSong = false; state.sleepSecondsLeft = 8; renderSleep();
+        startSleepFade(8);
       }
 
       // ---- Wake-up alarm ------------------------------------------------------------
@@ -2499,7 +2636,8 @@
             skyband_passport: s(state.passportCountries),
             skyband_stats: s(loadStats()),
             skyband_songs: s(loadSongs()),
-            skyband_font: s(state.fontTheme)
+            skyband_font: s(state.fontTheme),
+            skyband_theme: s(state.theme)
           }
         };
       }
@@ -2535,6 +2673,8 @@
         }
         const font = p.skyband_font && p.skyband_font.t === 's' ? p.skyband_font.v : null;
         if (font && FONT_THEMES[font]) applyFontTheme(font);
+        const theme = p.skyband_theme && p.skyband_theme.t === 's' ? p.skyband_theme.v : null;
+        if (theme && THEMES[theme]) applyTheme(theme);
         state.suggestStatus = 'idle';
         renderPassport(); renderStats(); renderSongPanel(); updatePlayerUI(); renderStationList();
         return { savedAdded: addFav.length, stampsAdded: addStamps.length };
@@ -2852,7 +2992,7 @@
         dom.btnMute.addEventListener('click', () => { dom.audio.muted = !dom.audio.muted; updateVolumeIcon(); });
         dom.alarmToggle.addEventListener('click', toggleAlarm);
         dom.btnShare.addEventListener('click', shareCurrent);
-        dom.sleepSelect.addEventListener('change', () => setSleepTimer(Number(dom.sleepSelect.value) || 0));
+        dom.sleepSelect.addEventListener('change', () => setSleepTimer(dom.sleepSelect.value === 'song' ? 'song' : Number(dom.sleepSelect.value) || 0));
 
         dom.audio.addEventListener('playing', () => {
           clearStall(); state.isLoadingAudio = false; state.isPlaying = true; state.autoHealAttempts = 0;
@@ -2897,6 +3037,242 @@
         if (window.lucide) window.lucide.createIcons();
       }
 
+      // ---- Themes ------------------------------------------------------------------------
+      // The same six looks as the Android app (mobile/lib/ui/theme.dart). Midnight is the original design.
+      const THEMES = {
+        midnight: { label: 'Midnight', dark: true, bg: '#070b12', surface: '#0e1521', text: '#e2e8f0', soft: '#cbd5e1', muted: '#94a3b8', line: '#ffffff', accent: '#ff7a18', onAccent: '#0a0f1a', accent2: '#2ee59d', ocean: '#0b1220', land: '#1b263b', rim: '#334155' },
+        daylight: { label: 'Daylight', dark: false, bg: '#f4f1ea', surface: '#ffffff', text: '#14181f', soft: '#3a414c', muted: '#5a6270', line: '#14181f', accent: '#b84508', onAccent: '#ffffff', accent2: '#0c7a54', ocean: '#cfe0ee', land: '#fbf8f1', rim: '#9fb8cf' },
+        onyx: { label: 'Onyx', dark: true, bg: '#000000', surface: '#0e0e0e', text: '#f5f5f4', soft: '#d4d4d4', muted: '#a3a3a3', line: '#ffffff', accent: '#c8f031', onAccent: '#0a0a0a', accent2: '#5eead4', ocean: '#070707', land: '#282828', rim: '#333333' },
+        mist: { label: 'Mist', dark: false, bg: '#edf1f4', surface: '#ffffff', text: '#0f1a24', soft: '#33414d', muted: '#56636f', line: '#0f1a24', accent: '#0e6a8a', onAccent: '#ffffff', accent2: '#0f7b5f', ocean: '#d3dee7', land: '#f7f9fb', rim: '#a5b6c4' },
+        dial: { label: 'Dial', dark: false, bg: '#eadfc8', surface: '#f6eedd', text: '#2a1e14', soft: '#4a3b2d', muted: '#6b5a48', line: '#2a1e14', accent: '#9a3412', onAccent: '#fff8ec', accent2: '#2f6b3f', ocean: '#d0bf98', land: '#f4ebd7', rim: '#8f7650' },
+        graphite: { label: 'Graphite', dark: true, bg: '#131416', surface: '#1d1f22', text: '#e8eaed', soft: '#c4c7cc', muted: '#9aa0a6', line: '#ffffff', accent: '#8ab4f8', onAccent: '#0b1a33', accent2: '#7dd3a8', ocean: '#1e2125', land: '#3d4249', rim: '#3a3e45' }
+      };
+      const hexA = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`; };
+      /** The accent colour of the current theme, for the map's pins and arcs. */
+      function accentColor() { return (THEMES[state.theme] || THEMES.midnight).accent; }
+      function applyTheme(id) {
+        const key = THEMES[id] ? id : 'midnight';
+        const t = THEMES[key];
+        state.theme = key;
+        saveStored('skyband_theme', key);
+        const root = document.documentElement;
+        if (key === 'midnight') root.removeAttribute('data-theme');
+        else {
+          root.setAttribute('data-theme', key);
+          const vars = {
+            '--t-bg': t.bg, '--t-surface': hexA(t.surface, 0.86), '--t-pop': hexA(t.surface, 0.97), '--t-text': t.text, '--t-soft': t.soft, '--t-muted': t.muted,
+            '--t-line': hexA(t.line, 0.1), '--t-line-strong': hexA(t.line, 0.16), '--t-tint-1': hexA(t.line, 0.05), '--t-tint-2': hexA(t.line, 0.1),
+            '--t-field': t.dark ? 'rgba(0, 0, 0, 0.45)' : hexA(t.line, 0.05), '--t-accent': t.accent, '--t-on-accent': t.onAccent,
+            '--t-accent-15': hexA(t.accent, 0.16), '--t-accent-30': hexA(t.accent, 0.3), '--t-accent2': t.accent2, '--t-accent2-15': hexA(t.accent2, 0.16),
+            '--t-ocean': t.ocean, '--t-land': t.land, '--t-land-hover': hexA(t.accent, 0.18), '--t-rim': t.rim
+          };
+          Object.entries(vars).forEach(([k, v]) => root.style.setProperty(k, v));
+        }
+        root.style.colorScheme = t.dark ? 'dark' : 'light';
+        const meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', t.bg);
+        const lbl = document.getElementById('active-theme-name'); if (lbl) lbl.textContent = t.label;
+        renderThemeSwitcher();
+        try { renderVectorMap(); } catch (_e) {}
+      }
+      function renderThemeSwitcher() {
+        const box = document.getElementById('theme-switcher'); if (!box) return;
+        box.innerHTML = Object.entries(THEMES).map(([id, t]) => `<button type="button" data-theme-id="${id}" aria-pressed="${id === state.theme}" class="theme-swatch press px-1.5 py-1 rounded-lg text-[10.5px] font-semibold border" style="background:${t.bg};color:${t.text};border-color:${hexA(t.line, 0.18)}"><span class="inline-block w-2 h-2 rounded-full mr-1 align-middle" style="background:${t.accent}"></span>${escapeHtml(t.label)}</button>`).join('');
+      }
+
+      // ---- Add a station (paste a stream link) -----------------------------------------
+      // The browser can't read a stream's headers (icy-name etc.) across sites, so skyband checks a link by
+      // trying to play it, and asks for the name. Playlists (.pls/.m3u) are read when the host allows it.
+      function normaliseStreamLink(raw) {
+        let t = String(raw || '').trim();
+        if (!t) return null;
+        const m = /https?:\/\/\S+/.exec(t); if (m) t = m[0];
+        if (!/^[a-z]+:\/\//i.test(t)) t = `https://${t}`;
+        try { const u = new URL(t); if (!/^https?:$/.test(u.protocol) || !u.hostname) return null; return u.toString(); } catch (_e) { return null; }
+      }
+      function streamFromPlaylist(text) {
+        for (const line of String(text || '').split(/\r?\n/)) {
+          const l = line.trim();
+          const pls = /^File\d+\s*=\s*(\S+)/i.exec(l); if (pls) return pls[1];
+          if (/^https?:\/\//i.test(l)) return l;
+        }
+        return null;
+      }
+      /** Resolves playlists, then checks the stream starts playing (12 s). Resolves the playable URL. */
+      async function checkStreamLink(raw) {
+        let url = normaliseStreamLink(raw);
+        if (!url) throw new Error('That doesn’t look like a web link. Paste the stream URL (it starts with http).');
+        if (location.protocol === 'https:' && /^http:\/\//i.test(url)) throw new Error('This is an http:// stream. Browsers block those on an https page; it works in the Android app.');
+        if (/\.(pls|m3u)(\?|$)/i.test(url)) {
+          let text = '';
+          try { const r = await fetch(url); text = await r.text(); } catch (_e) { throw new Error('That playlist’s site doesn’t let browsers read it. Open it, copy the stream link inside, and paste that.'); }
+          const next = streamFromPlaylist(text);
+          if (!next) throw new Error('No stream found in that playlist.');
+          url = next;
+        }
+        if (/\.m3u8(\?|$)/i.test(url)) return { url, codec: 'HLS' };
+        await new Promise((resolve, reject) => {
+          const a = new Audio();
+          const done = (ok, why) => { clearTimeout(tid); a.removeAttribute('src'); try { a.load(); } catch (_e) {} ok ? resolve() : reject(new Error(why)); };
+          const tid = setTimeout(() => done(false, 'The stream didn’t start within 12 seconds.'), 12000);
+          a.preload = 'auto'; a.muted = true;
+          a.addEventListener('canplay', () => done(true), { once: true });
+          a.addEventListener('error', () => done(false, 'That link didn’t play. Check it’s the stream itself, not the station’s web page.'), { once: true });
+          a.src = url;
+          try { const p = a.load(); if (p && p.catch) p.catch(() => {}); } catch (_e) {}
+        });
+        return { url, codec: /\.aac(\?|$)/i.test(url) ? 'AAC' : /\.mp3(\?|$)/i.test(url) ? 'MP3' : 'STREAM' };
+      }
+      function addCustomStation(found, { name = '', genre = '', pinHere = true } = {}) {
+        let h = 0; for (const c of found.url) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+        const host = (() => { try { return new URL(found.url).hostname; } catch (_e) { return 'My station'; } })();
+        const loc = state.location;
+        const raw = {
+          stationuuid: `custom-${h.toString(16)}`, name: (String(name).trim() || host).slice(0, 80), url_resolved: found.url,
+          tags: String(genre || '').trim().toLowerCase(), codec: found.codec || '', bitrate: 0, lastcheckok: 1,
+          country: pinHere ? loc.country || '' : '', countrycode: pinHere ? loc.countryCode || '' : '', state: pinHere ? loc.city || '' : '',
+          geo_lat: pinHere ? loc.lat : null, geo_long: pinHere ? loc.lng : null
+        };
+        const st = normalizeStation(raw);
+        state.favorites = [st, ...state.favorites.filter((f) => f.stationuuid !== st.stationuuid)];
+        saveStored('atlasfm_favorites', state.favorites);
+        showToast(`Added "${st.name}" to Saved`);
+        renderStationList(); updatePlayerUI();
+        return st;
+      }
+      function openAddStation() {
+        const d = document.getElementById('add-station-dialog'); if (!d) return;
+        d.classList.remove('hidden');
+        document.getElementById('add-station-msg').textContent = '';
+        document.getElementById('add-station-found').classList.add('hidden');
+        document.getElementById('add-station-pin-label').textContent = `Pin to ${state.location.city || 'the map’s place'}`;
+        setTimeout(() => { const i = document.getElementById('add-station-link'); if (i) i.focus(); }, 0);
+      }
+      let addStationFound = null;
+      async function addStationCheck() {
+        const msg = document.getElementById('add-station-msg'), btn = document.getElementById('btn-add-station-check');
+        addStationFound = null; document.getElementById('add-station-found').classList.add('hidden');
+        msg.className = 'text-[11px] min-h-[1rem] text-slate-400'; msg.textContent = 'Checking…'; btn.disabled = true;
+        try {
+          addStationFound = await checkStreamLink(document.getElementById('add-station-link').value);
+          msg.className = 'text-[11px] min-h-[1rem] text-[#2ee59d]'; msg.textContent = `Stream found${addStationFound.codec && addStationFound.codec !== 'STREAM' ? ` · ${addStationFound.codec}` : ''}. Give it a name.`;
+          document.getElementById('add-station-found').classList.remove('hidden');
+          document.getElementById('add-station-name').focus();
+        } catch (e) {
+          msg.className = 'text-[11px] min-h-[1rem] text-rose-400'; msg.textContent = e.message || String(e);
+        } finally { btn.disabled = false; }
+      }
+      function addStationSave() {
+        if (!addStationFound) return;
+        const st = addCustomStation(addStationFound, { name: document.getElementById('add-station-name').value, genre: document.getElementById('add-station-genre').value, pinHere: document.getElementById('add-station-pin').checked });
+        document.getElementById('add-station-dialog').classList.add('hidden');
+        addStationFound = null;
+        playStation(st);
+      }
+
+      // ---- Swipe the player to change station -----------------------------------------------
+      function bindPlayerSwipe() {
+        const pill = document.getElementById('player-pill'); if (!pill) return;
+        let x0 = null, y0 = 0;
+        pill.addEventListener('touchstart', (e) => { const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; }, { passive: true });
+        pill.addEventListener('touchend', (e) => {
+          if (x0 === null) return;
+          const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+          if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) playAdjacent(dx < 0 ? 1 : -1);
+        }, { passive: true });
+      }
+
+      // ---- Cast to a speaker or TV (Remote Playback API, Chrome) ------------------------------
+      function castSupported() { return !!(dom.audio && dom.audio.remote && typeof dom.audio.remote.prompt === 'function'); }
+      async function castCurrent() {
+        if (!castSupported()) { showToast('Casting works in Chrome on Android and desktop'); return; }
+        if (state.currentStation && state.currentStation.isHls) { showToast('This station uses HLS, which can’t be cast from the browser. Try the Android app.'); return; }
+        try { await dom.audio.remote.prompt(); } catch (e) {
+          showToast(e && e.name === 'NotFoundError' ? 'No speakers or TVs found on this network' : e && e.name === 'NotSupportedError' ? 'This stream can’t be cast from the browser' : 'Casting was cancelled');
+        }
+      }
+
+      // ---- Ask for a vibe (AI agent, your own Gemini key) -----------------------------------
+      // Same request as the Android agent: the model turns a sentence into Radio Browser tags, languages and
+      // countries. The key stays in this browser. Without a key, known words are matched instead.
+      const VIBE_SYSTEM = 'You turn a radio listener\'s request into a search of the Radio Browser station directory. '
+        + 'Reply with JSON only, no prose: {"tags":[...],"languages":[...],"countries":[...],"label":"..."}. '
+        + 'tags: up to 5 lowercase genre or mood tags that Radio Browser stations actually use (e.g. "chillout", "ambient", '
+        + '"instrumental", "lofi", "jazz", "retro", "oldies", "80s", "bollywood", "classical", "dance", "pop", "news", "talk"). '
+        + 'languages: up to 2 lowercase English language names, only if the request implies one (e.g. "tamil", "persian"). '
+        + 'countries: up to 3 ISO 3166-1 alpha-2 codes, only if the request implies a place or a language mostly spoken there. '
+        + 'label: a 2 to 4 word title for the queue.';
+      const VIBE_WORDS = { calm: ['chillout', 'ambient'], chill: ['chillout'], relax: ['chillout', 'relax'], relaxing: ['chillout', 'relax'], mellow: ['chillout', 'easy listening'], rainy: ['chillout', 'lofi'], focus: ['lofi', 'instrumental'], study: ['lofi', 'instrumental'], work: ['lofi', 'instrumental'], sleep: ['ambient', 'meditation'], party: ['dance', 'house'], workout: ['dance', 'edm'], happy: ['pop'], sad: ['acoustic', 'soul'], romantic: ['love songs', 'romantic'], jazz: ['jazz'], jazzy: ['jazz'], rock: ['rock'], classical: ['classical'], retro: ['retro', 'oldies'], oldies: ['oldies'], news: ['news'], talk: ['talk'], lofi: ['lofi'], bollywood: ['bollywood'], devotional: ['devotional'], carnatic: ['carnatic'], indie: ['indie'], metal: ['metal'], blues: ['blues'], reggae: ['reggae'], country: ['country'], latin: ['latin'], electronic: ['electronic'], house: ['house'], techno: ['techno'], hiphop: ['hip-hop'], rap: ['hip-hop'] };
+      const VIBE_LANGS = { tamil: 'IN', hindi: 'IN', kannada: 'IN', telugu: 'IN', malayalam: 'IN', bengali: 'IN', marathi: 'IN', persian: 'IR', farsi: 'IR', arabic: '', french: 'FR', spanish: '', german: 'DE', italian: 'IT', japanese: 'JP', korean: 'KR', portuguese: '', turkish: 'TR', greek: 'GR', russian: '' };
+      function guessVibe(text) {
+        const lower = String(text || '').toLowerCase();
+        const words = lower.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+        const tags = [], languages = [], countries = [];
+        const add = (to, xs) => xs.forEach((x) => { if (x && !to.includes(x)) to.push(x); });
+        for (const m of lower.matchAll(/\b(?:19)?([5-9]0)\s*'?s\b/g)) add(tags, [`${m[1]}s`]);
+        words.forEach((w) => {
+          if (VIBE_WORDS[w]) add(tags, VIBE_WORDS[w]);
+          if (w in VIBE_LANGS) { add(languages, [w === 'farsi' ? 'persian' : w]); add(countries, [VIBE_LANGS[w]]); }
+        });
+        return { tags: tags.slice(0, 5), languages: languages.slice(0, 2), countries: countries.slice(0, 3), label: words.slice(0, 4).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ') };
+      }
+      function vibePlanFromText(reply, fallbackLabel) {
+        const a = reply.indexOf('{'), b = reply.lastIndexOf('}');
+        if (a < 0 || b <= a) return null;
+        try {
+          const j = JSON.parse(reply.slice(a, b + 1));
+          const strs = (v, n) => (Array.isArray(v) ? v : []).filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().toLowerCase()).slice(0, n);
+          return { tags: strs(j.tags, 5), languages: strs(j.languages, 2), countries: strs(j.countries, 3).filter((c) => /^[a-z]{2}$/.test(c)).map((c) => c.toUpperCase()), label: typeof j.label === 'string' && j.label.trim() ? j.label.trim() : fallbackLabel };
+        } catch (_e) { return null; }
+      }
+      function vibeQueries(plan) {
+        const out = [];
+        const ts = plan.tags.slice(0, 4), ls = plan.languages.slice(0, 2), cs = plan.countries.slice(0, 3);
+        ts.forEach((t) => {
+          if (ls.length) ls.forEach((l) => out.push({ tag: t, language: l, limit: '60' }));
+          else if (cs.length) cs.forEach((c) => out.push({ tag: t, countrycode: c, limit: '60' }));
+          else out.push({ tag: t, limit: '80' });
+        });
+        ls.forEach((l) => out.push({ language: l, limit: '100' }));
+        if (!ls.length) cs.forEach((c) => out.push({ countrycode: c, limit: '100' }));
+        return out.slice(0, 12);
+      }
+      const GEMINI_KEY = 'skyband_gemini_key';
+      async function planVibe(text) {
+        const key = (loadStored(GEMINI_KEY, '') || '').trim();
+        const guess = guessVibe(text);
+        if (!key) return { plan: guess, ai: false };
+        try {
+          const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+            body: JSON.stringify({ systemInstruction: { parts: [{ text: VIBE_SYSTEM }] }, contents: [{ role: 'user', parts: [{ text }] }], generationConfig: { maxOutputTokens: 1024, temperature: 0.2 } })
+          });
+          if (!res.ok) throw new Error(`Gemini ${res.status}`);
+          const j = await res.json();
+          const parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+          const plan = vibePlanFromText(parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text).join(''), guess.label);
+          if (plan && (plan.tags.length || plan.languages.length || plan.countries.length)) return { plan, ai: true };
+        } catch (_e) { /* key wrong, offline, quota: fall back to known words */ }
+        return { plan: guess, ai: false };
+      }
+      async function askVibe(text) {
+        const q = String(text || '').trim(); if (!q) return;
+        const { plan, ai } = await planVibe(q);
+        const queries = vibeQueries(plan);
+        if (!queries.length) { showToast('Try words like “calm jazz”, “Tamil retro” or “80s rock”'); return; }
+        stopWorldTour(true);
+        state.scope = 'global'; state.activeTab = 'explore'; state.band = 'all'; state.genre = 'all'; state.searchQuery = ''; dom.searchInput.value = '';
+        state.isFetching = true; renderStationList();
+        const results = await Promise.allSettled(queries.map((p) => fetchRadioBrowser(p)));
+        let raw = [];
+        results.forEach((r) => { if (r.status === 'fulfilled') raw = mergeUnique(raw, r.value); });
+        state.isFetching = false;
+        const tagged = (r) => plan.tags.some((t) => String(r.tags || '').toLowerCase().includes(t)) ? 1 : 0;
+        state.stations = raw.filter((r) => r && (r.url_resolved || r.url)).sort((a, b) => tagged(b) - tagged(a)).slice(0, 150).map(normalizeStation);
+        updateLocationUI(); renderStationList();
+        showToast(`${plan.label || 'Your vibe'} · ${state.stations.length} stations${ai ? ' (AI)' : ''}`);
+        const first = getVisibleStations()[0]; if (first) playStation(first);
+      }
+
       const FONT_THEMES = {
         modern: { label: 'Modern', display: "'Space Grotesk', sans-serif", body: "'Inter', sans-serif" },
         editorial: { label: 'Editorial', display: "'Instrument Serif', Georgia, serif", body: "'Plus Jakarta Sans', sans-serif" },
@@ -2927,6 +3303,22 @@
         restoreLast();
         const fs = document.getElementById('font-switcher');
         if (fs) fs.addEventListener('click', (e) => { const b = e.target.closest('.font-opt-btn'); if (b) applyFontTheme(b.dataset.font); });
+        applyTheme(state.theme);
+        const ts = document.getElementById('theme-switcher');
+        if (ts) ts.addEventListener('click', (e) => { const b = e.target.closest('[data-theme-id]'); if (b) applyTheme(b.dataset.themeId); });
+        dom.stationList.addEventListener('click', (e) => { if (e.target.closest('#btn-add-station')) openAddStation(); });
+        document.getElementById('btn-close-add-station').addEventListener('click', () => document.getElementById('add-station-dialog').classList.add('hidden'));
+        document.getElementById('btn-add-station-check').addEventListener('click', addStationCheck);
+        document.getElementById('add-station-link').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addStationCheck(); } });
+        document.getElementById('btn-add-station-save').addEventListener('click', addStationSave);
+        document.getElementById('vibe-form').addEventListener('submit', (e) => { e.preventDefault(); const v = document.getElementById('vibe-input').value; closePopovers(); askVibe(v); });
+        const gk = document.getElementById('gemini-key'), gs = document.getElementById('gemini-status');
+        const showKey = () => { gs.textContent = (loadStored(GEMINI_KEY, '') || '') ? 'Key saved' : 'No key'; };
+        showKey();
+        document.getElementById('btn-gemini-save').addEventListener('click', () => { saveStored(GEMINI_KEY, gk.value.trim()); gk.value = ''; showKey(); showToast(loadStored(GEMINI_KEY, '') ? 'Gemini key saved in this browser' : 'Gemini key removed'); });
+        const cast = document.getElementById('btn-cast');
+        if (castSupported()) { cast.classList.remove('hidden'); cast.addEventListener('click', castCurrent); }
+        bindPlayerSwipe();
         renderQuickCities(); renderMoodChips(); renderPassport(); restoreAlarm(); initInstall(); initStats(); updateAmbientUI(); updateLocationUI(); updatePlayerUI();
         bindEvents(); initVectorMap(); loadStationsForScope(); applySharedLink();
       }
