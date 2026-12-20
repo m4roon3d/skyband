@@ -26,7 +26,7 @@ window.__sb = {
   state, dom, ANCHOR_PLACES, pickDestination, nowPlayingSource, containsWord, MOODS, tuneMood, nextAlarmTime, fireAlarm, geocodePlace, buildShareUrl, formatListen, recordListening, loadStats, FALLBACK_STATIONS, FEATURED_STATIONS, AIR_QUERIES, isAirStation, loadAirStations, openAirTab, RADIO_MIRRORS, KNOWN_GENRES, FONT_THEMES,
   GLOBAL_CITY_ALIASES, COUNTRY_TERRESTRIAL_SEEDS,
   THEMES, applyTheme, accentColor, normaliseStreamLink, streamFromPlaylist, checkStreamLink, addCustomStation, openAddStation,
-  guessVibe, vibeQueries, vibePlanFromText, planVibe, askVibe, sleepOnSongChange, castSupported, castCurrent,
+  guessVibe, vibeQueries, applySharedLink, vibePlanFromText, planVibe, askVibe, sleepOnSongChange, castSupported, castCurrent,
   stripAccents, haversineKm, escapeHtml, mergeUnique, hashJitter, detectBroadcastBand,
   computeStreamReliability, normalizeStation, getLocalTimeInfo, getActivePlaceTerms,
   computeNightCircleGeoJson, isPointVisibleOnGlobe, getVisibleStations, renderSignalInline,

@@ -2778,7 +2778,11 @@
       // ---- Share link ------------------------------------------------------------------
       function buildShareUrl() {
         const p = new URLSearchParams(), st = state.currentStation, l = state.location;
-        if (st && st.stationuuid) { p.set('u', String(st.stationuuid)); p.set('n', String(st.name || '').slice(0, 80)); }
+        if (st && st.stationuuid) {
+          p.set('u', String(st.stationuuid)); p.set('n', String(st.name || '').slice(0, 80));
+          // The stream itself, so the link works for stations the directory doesn't know (ones you added) and in the app.
+          if (st.url_resolved) p.set('s', String(st.url_resolved));
+        }
         if (Number.isFinite(l.lat) && Number.isFinite(l.lng)) {
           p.set('la', l.lat.toFixed(3)); p.set('lo', l.lng.toFixed(3));
           if (l.city) p.set('c', String(l.city).slice(0, 60));
@@ -2815,6 +2819,11 @@
         }
         return null;
       }
+      /** An Android intent link that opens the skyband app on this share, or comes back here if it isn't installed. */
+      function appIntentUrl(hash) {
+        const back = `${window.location.origin}${window.location.pathname}#${hash}`;
+        return `intent://play#Intent;scheme=skyband;package=io.github.m4roon3d.skyband;S.skyband_share=${encodeURIComponent(hash)};S.browser_fallback_url=${encodeURIComponent(back)};end`;
+      }
       async function applySharedLink() {
         const h = String(window.location.hash || '').replace(/^#/, '');
         if (!h || !/(^|&)(u|la)=/.test(h)) return;
@@ -2830,8 +2839,18 @@
         try { window.history.replaceState(null, '', window.location.pathname + window.location.search); } catch (_e) {}
         const uuid = p.get('u');
         if (uuid) {
-          const st = await fetchStationByUuid(uuid);
-          if (st) { state.currentStation = st; saveLast(); updatePlayerUI(); showToast(`Shared: ${st.name}. Tap play to listen`); return; }
+          let st = await fetchStationByUuid(uuid);
+          const stream = p.get('s') || '';
+          if (!st && /^https:\/\//i.test(stream)) {
+            st = normalizeStation({ stationuuid: uuid, name: (p.get('n') || 'Shared station').slice(0, 80), url_resolved: stream, country: state.location.country, countrycode: state.location.countryCode, state: state.location.city, geo_lat: moved ? state.location.lat : null, geo_long: moved ? state.location.lng : null });
+          }
+          if (st) {
+            state.currentStation = st; saveLast(); updatePlayerUI();
+            // On an Android phone, offer the app (opens it if installed, otherwise stays here).
+            if (/Android/i.test(window.navigator.userAgent || '')) showToast(`Shared: ${st.name}`, 'Open in app', () => { window.location.href = appIntentUrl(h); });
+            else showToast(`Shared: ${st.name}. Tap play to listen`);
+            return;
+          }
           showToast('That shared station is no longer available');
         } else if (moved) showToast(`Shared place: ${state.location.city}`);
       }

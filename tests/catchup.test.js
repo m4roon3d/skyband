@@ -165,3 +165,25 @@ describe('cast and swipe', () => {
     app.close();
   });
 });
+
+describe('listen together links', () => {
+  it('share links carry the stream, so stations you added work for friends', async () => {
+    const app = await loadApp();
+    const st = app.sb.addCustomStation({ url: 'https://pv.example/live' }, { name: 'Persian Vibe' });
+    app.sb.playStation(st);
+    const u = new URL(app.sb.buildShareUrl());
+    const p = new URLSearchParams(u.hash.slice(1));
+    assert.equal(p.get('s'), 'https://pv.example/live');
+    app.close();
+  });
+
+  it('a shared custom station opens from its stream; on Android it offers the app', async () => {
+    const app = await loadApp({ userAgent: 'Mozilla/5.0 (Linux; Android 15) Chrome/131', url: 'https://m4roon3d.github.io/skyband/#u=custom-abc&n=Persian%20Vibe&s=https%3A%2F%2Fpv.example%2Flive&la=12.972&lo=77.594&c=Bengaluru&cc=IN' });
+    await app.flush(10);
+    assert.equal(app.sb.state.currentStation.name, 'Persian Vibe');
+    assert.equal(app.sb.state.currentStation.url_resolved, 'https://pv.example/live');
+    assert.equal(app.toast().text, 'Shared: Persian Vibe');
+    assert.equal(app.document.getElementById('toast-action').textContent, 'Open in app');
+    app.close();
+  });
+});
