@@ -264,6 +264,9 @@ class LiveHub {
   }
 }
 
+// StreamAudioSource is marked experimental in just_audio; it has been stable since 0.9 and is the documented way to feed bytes.
+// ignore_for_file: experimental_member_use
+
 /// What just_audio plays for an eligible station: the [LiveHub]'s memory from [behind] the live edge.
 class LiveTapSource extends StreamAudioSource {
   LiveTapSource(this.station, this.hub, {this.behind = Duration.zero}) : super(tag: station.id);
