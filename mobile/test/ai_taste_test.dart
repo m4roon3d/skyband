@@ -41,7 +41,7 @@ void main() {
     expect(r.summary, 'You love late-night jazz.');
     expect(r.plan.tags, ['bossa nova', 'jazz']);
     expect(r.plan.countries, ['BR']);
-    expect(tagsOf('Music,Jazz, smooth jazz ,fm'), ['jazz', 'smooth jazz']);
+    expect(musicTags('Music,Jazz, smooth jazz ,fm'), ['jazz', 'smooth jazz']);
   });
 
   group('app', () {

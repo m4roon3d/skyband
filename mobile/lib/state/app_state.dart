@@ -2060,11 +2060,11 @@ class AppState extends ChangeNotifier implements CarLibrary {
     final known = [...recent, ...stations, ...favorites];
     return TasteInput(
       artists: topOf(h.map((x) => x.artist), 8),
-      tags: topOf([...h.expand((x) => tagsOf(x.tags)), ...favorites.expand((f) => tagsOf(f.tags)), ...recent.expand((r) => tagsOf(r.tags))], 8),
+      tags: topOf([...h.expand((x) => musicTags(x.tags)), ...favorites.expand((f) => musicTags(f.tags)), ...recent.expand((r) => musicTags(r.tags))], 8),
       countries: topOf([...h.map((x) => x.country), ...favorites.map((f) => f.country)], 5),
       favourites: [for (final f in favorites.take(10)) f.name],
       mostPlayed: [for (final p in played.take(8)) if (p.seconds >= 300) '${p.name} (${p.seconds ~/ 3600}h ${(p.seconds % 3600) ~/ 60}m)'],
-      skippedTags: topOf([for (final s in known) if (skipped.contains(s.id)) ...tagsOf(s.tags)], 4),
+      skippedTags: topOf([for (final s in known) if (skipped.contains(s.id)) ...musicTags(s.tags)], 4),
     );
   }
 

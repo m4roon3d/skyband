@@ -37,7 +37,7 @@ List<String> topOf(Iterable<String> xs, int n) {
 
 const _plain = {'music', 'radio', 'fm', 'am', 'live', 'online', 'hits', 'variety', 'various', 'entertainment', 'local', 'webradio', 'mp3', 'aac'};
 
-List<String> tagsOf(String tags) => [for (final t in tags.toLowerCase().split(',')) if (t.trim().length > 1 && !_plain.contains(t.trim())) t.trim()];
+List<String> musicTags(String tags) => [for (final t in tags.toLowerCase().split(',')) if (t.trim().length > 1 && !_plain.contains(t.trim())) t.trim()];
 
 const tasteSystem = 'You describe a world-radio listener\'s taste and find them new stations. Reply with JSON only: '
     '{"summary": "one warm sentence, at most 30 words, starting with \\"You\\"", '
