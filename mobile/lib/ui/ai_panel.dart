@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services/ai_listen.dart';
 import '../services/dj.dart';
+import 'agent.dart';
 import 'common.dart';
 import 'themed_tour.dart';
 
@@ -172,6 +173,23 @@ List<Widget> extraAiChips(BuildContext context) {
         ));
       },
     ),
+    FilterChip(
+      key: const Key('ai-catcher'),
+      avatar: const Icon(Icons.library_music_outlined, size: 16),
+      label: Text(app.songCatcher ? 'Catcher · ${app.caughtToday} today' : 'Song catcher'),
+      selected: app.songCatcher,
+      onSelected: (v) {
+        AppScope.read(context).setSongCatcher(v);
+        if (v) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+            content: Text('Every song you hear is kept in Library › Your week, ready to make a playlist'),
+            duration: Duration(seconds: 3),
+          ));
+        }
+      },
+    ),
+    if (app.songCatcher && app.digest.tracks.isNotEmpty)
+      ActionChip(key: const Key('ai-catcher-view'), avatar: const Icon(Icons.queue_music_rounded, size: 16), label: const Text('Caught songs'), onPressed: () => showDigest(context)),
     ActionChip(
       key: const Key('ai-themed-tour'),
       avatar: app.tourPlanBusy ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.route_outlined, size: 16),

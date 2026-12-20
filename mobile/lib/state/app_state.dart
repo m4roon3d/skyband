@@ -24,6 +24,7 @@ import '../services/recommend.dart';
 import '../services/song.dart';
 import '../services/station_probe.dart';
 import '../services/stream_format.dart';
+import '../services/taste.dart';
 import '../services/now_playing.dart';
 import '../services/player.dart';
 import '../services/radio_api.dart';
@@ -532,6 +533,8 @@ class AppState extends ChangeNotifier implements CarLibrary {
     rewindOn = store.getBool('skyband_rewind') ?? true;
     if (store.getBool('skyband_adskip') ?? false) setAdSkip(true);
     djMode = DjMode.values.where((m) => m.name == store.getString('skyband_dj')).firstOrNull ?? DjMode.off;
+    if (store.getBool('skyband_catcher') ?? false) setSongCatcher(true);
+    _loadTaste();
     player.rewindEnabled = rewindOn;
     mapView = defaultMapView;
     _loadPassport();
@@ -1366,7 +1369,12 @@ class AppState extends ChangeNotifier implements CarLibrary {
   /// A recognition service (AudioTag or AudD) tries first when it has a key; then Gemini listens and names
   /// it, with a line of the lyrics. The AI's answer is checked against Apple Music and Deezer before it's
   /// called "Identified"; otherwise it shows as a best guess.
-  Future<void> identifySong() async {
+  /// [quiet]: the song catcher asking in the background (no messages).
+  Future<void> identifySong({bool quiet = false}) async {
+    void say(String m) {
+      if (!quiet) _toast(m);
+    }
+
     final c = current, smp = sampler, rec = recognizer, m = audioModel;
     if (c == null || smp == null || (rec == null && m == null) || identifying) return;
     final mime = audioMime(c);
@@ -1382,7 +1390,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
           if (_disposed || current != c) return;
           if (found != null) {
             _setSong(found);
-            _toast('Found it: ${found.display}');
+            say('Found it: ${found.display}');
             return;
           }
           failure = '${rec.name} couldn’t identify this one';
@@ -1391,33 +1399,33 @@ class AppState extends ChangeNotifier implements CarLibrary {
         }
       }
       if (m == null) {
-        _toast(failure == null || failure.endsWith('this one') ? 'Couldn’t identify this one. Try again in a bit.' : failure);
+        say(failure == null || failure.endsWith('this one') ? 'Couldn’t identify this one. Try again in a bit.' : failure);
         return;
       }
       if (mime == null) {
-        _toast('The AI can’t listen to this station’s stream type (HLS) yet');
+        say('The AI can’t listen to this station’s stream type (HLS) yet');
         return;
       }
       final recent = [for (final x in _songLog) if (x.source != SongSource.guess) x];
       final g = parseSongGuess(await m.listen(audio, mime, identifyPrompt(c, onAir: song, recent: recent)));
       if (_disposed || current != c) return;
       if (g == null) {
-        _toast('The AI didn’t give an answer. Try again in a bit.');
+        say('The AI didn’t give an answer. Try again in a bit.');
       } else if (!g.isSong) {
-        _toast('That’s talk or an ad right now. Try again during a song.');
+        say('That’s talk or an ad right now. Try again during a song.');
       } else if (!g.named && g.lyric.isEmpty) {
-        _toast('The AI couldn’t name this one. Try again in a bit.');
+        say('The AI couldn’t name this one. Try again in a bit.');
       } else {
         final guessed = g.toSong();
         _setSong(guessed, guess: g);
-        _toast(g.named ? 'Best guess: ${guessed.display}. Checking streaming services…' : 'Unknown song. Search by the lyrics it heard.');
+        say(g.named ? 'Best guess: ${guessed.display}. Checking streaming services…' : 'Unknown song. Search by the lyrics it heard.');
       }
     } on AgentException catch (e) {
-      _toast(e.message);
+      say(e.message);
     } on RecognizeException catch (e) {
-      _toast(e.message);
+      say(e.message);
     } catch (_) {
-      _toast('Song recognition failed');
+      say('Song recognition failed');
     } finally {
       identifying = false;
       if (!_disposed) notifyListeners();
@@ -2008,6 +2016,109 @@ class AppState extends ChangeNotifier implements CarLibrary {
     } finally {
       djTalking = false;
       await _localVolume(1);
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  // ----- 9. song catcher
+  /// Names every song you hear: stations without titles get a quiet "What's this song?" every 3 minutes.
+  bool songCatcher = false;
+  Timer? _catchTimer;
+
+  void setSongCatcher(bool on) {
+    songCatcher = on;
+    unawaited(store.setBool('skyband_catcher', on));
+    _catchTimer?.cancel();
+    if (on) _catchTimer = Timer.periodic(const Duration(minutes: 3), (_) => unawaited(_catchTick()));
+    notifyListeners();
+  }
+
+  Future<void> _catchTick() async {
+    final c = current;
+    if (!songCatcher || c == null || !isPlaying || identifying || !canIdentify) return;
+    if (song != null && song!.source == SongSource.stream) return; // the station names its songs already
+    await identifySong(quiet: true);
+  }
+
+  /// Songs heard today (the catcher's count).
+  int get caughtToday {
+    final t = now();
+    final day = DateTime(t.year, t.month, t.day);
+    return heard.where((h) => !h.at.isBefore(day)).length;
+  }
+
+  // ----- 10. taste profile
+  /// One sentence on your taste, and five stations you haven't tried (refreshed weekly).
+  String? tasteSummary;
+  List<Station> toTry = const [];
+  bool tasteBusy = false;
+
+  TasteInput get tasteInput {
+    final cutoff = now().subtract(const Duration(days: 60));
+    final h = heard.where((x) => x.at.isAfter(cutoff)).toList();
+    final played = statsStations.values.toList()..sort((a, b) => b.seconds - a.seconds);
+    final known = [...recent, ...stations, ...favorites];
+    return TasteInput(
+      artists: topOf(h.map((x) => x.artist), 8),
+      tags: topOf([...h.expand((x) => tagsOf(x.tags)), ...favorites.expand((f) => tagsOf(f.tags)), ...recent.expand((r) => tagsOf(r.tags))], 8),
+      countries: topOf([...h.map((x) => x.country), ...favorites.map((f) => f.country)], 5),
+      favourites: [for (final f in favorites.take(10)) f.name],
+      mostPlayed: [for (final p in played.take(8)) if (p.seconds >= 300) '${p.name} (${p.seconds ~/ 3600}h ${(p.seconds % 3600) ~/ 60}m)'],
+      skippedTags: topOf([for (final s in known) if (skipped.contains(s.id)) ...tagsOf(s.tags)], 4),
+    );
+  }
+
+  void _loadTaste() {
+    final j = store.getJson('skyband_taste');
+    if (j is! Map) return;
+    tasteSummary = j['summary'] is String ? j['summary'] as String : null;
+    toTry = [if (j['stations'] is List) for (final x in j['stations'] as List) if (x is Map<String, dynamic>) Station.fromJson(x)];
+  }
+
+  /// True when the picks are from an earlier week.
+  bool get tasteStale {
+    final j = store.getJson('skyband_taste');
+    return j is! Map || j['week'] != weekKey(now());
+  }
+
+  Future<void> refreshTaste({bool force = false}) async {
+    if (tasteBusy || (!force && !tasteStale && toTry.isNotEmpty)) return;
+    final input = tasteInput;
+    if (input.isEmpty) {
+      _toast('Listen to a few stations first, then skyband can learn your taste');
+      notifyListeners();
+      return;
+    }
+    tasteBusy = true;
+    notifyListeners();
+    try {
+      TasteResult? r;
+      final m = textModel;
+      if (m != null) {
+        try {
+          r = parseTaste(await m.ask(tasteSystem, input.prompt, maxTokens: 400));
+        } on AgentException catch (e) {
+          _toast('${e.message}. Using your listening counts instead.');
+        } catch (_) {}
+      }
+      r ??= TasteResult(
+        input.tags.isEmpty ? '' : 'You mostly play ${input.tags.take(2).join(' and ')}.',
+        MoodPlan(tags: input.tags.take(3).toList(), countries: const [], languages: const [], label: '5 to try'),
+      );
+      final found = r.plan.isEmpty ? <Station>[] : await api.searchMany(r.plan.queries());
+      final known = {...favorites.map((f) => f.id), ...recent.map((x) => x.id), ...statsStations.keys};
+      toTry = pickFive(rankForMood(r.plan, found, skipped: skipped, failed: failed, limit: 40), known);
+      tasteSummary = r.summary.isEmpty ? null : r.summary;
+      await store.setJson('skyband_taste', {
+        'week': weekKey(now()),
+        'summary': tasteSummary,
+        'stations': [for (final s in toTry) s.toJson()],
+      });
+      if (toTry.isEmpty) _toast('Couldn’t find new stations this time');
+    } catch (_) {
+      _toast('Couldn’t reach the station directory');
+    } finally {
+      tasteBusy = false;
       if (!_disposed) notifyListeners();
     }
   }
@@ -2752,7 +2863,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
   void dispose() {
     _disposed = true;
     _captionSeq++;
-    for (final t in [_stallTimer, _sleepTimer, _tourTimer, _statsTimer, _npTimer, _alarmTimer, _watchdog, _autoTimer, _adCheck, _adReturn, _fadeTimer]) {
+    for (final t in [_stallTimer, _sleepTimer, _tourTimer, _statsTimer, _npTimer, _alarmTimer, _watchdog, _autoTimer, _adCheck, _adReturn, _fadeTimer, _catchTimer]) {
       t?.cancel();
     }
     for (final s in _subs) {
