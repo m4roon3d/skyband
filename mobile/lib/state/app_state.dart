@@ -964,6 +964,9 @@ class AppState extends ChangeNotifier implements CarLibrary {
   String? _castLoadedId;
   bool? _castSentPlaying;
 
+  /// The phone's own volume: silent while casting (the TV or speaker plays), otherwise [v].
+  Future<void> _localVolume(double v) => player.setVolume(casting ? 0 : v);
+
   void setCastDiscovery(bool on) {
     unawaited(caster?.discover(on));
     if (!on && !casting) castDevices = const [];
@@ -1939,7 +1942,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     _fadeTimer = null;
     sleepAt = null;
     sleepAfterSong = false;
-    if (fading) unawaited(player.setVolume(1));
+    if (fading) unawaited(_localVolume(1));
   }
 
   void _startFade({Duration over = sleepFade}) {
@@ -1950,7 +1953,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
     _fadeTimer = Timer.periodic(Duration(milliseconds: over.inMilliseconds ~/ steps), (t) {
       _fadeStep++;
       final v = 1 - _fadeStep / steps;
-      unawaited(player.setVolume(v < 0 ? 0 : v));
+      unawaited(_localVolume(v < 0 ? 0 : v));
       for (final l in AmbientLayer.values) {
         if ((ambientLevels[l] ?? 0) > 0) unawaited(ambient?.setLevel(l, (ambientLevels[l] ?? 0) * (v < 0 ? 0 : v)));
       }
@@ -1965,7 +1968,7 @@ class AppState extends ChangeNotifier implements CarLibrary {
   void _sleepDone() {
     sleepAt = null;
     sleepAfterSong = false;
-    unawaited(player.pause().then((_) => player.setVolume(1)));
+    unawaited(player.pause().then((_) => _localVolume(1)));
     unawaited(ambient?.stopAll());
     for (final l in AmbientLayer.values) {
       ambientLevels[l] = 0;

@@ -39,7 +39,7 @@ class _RewindBarState extends State<RewindBar> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final p = app.palette;
-    final r = app.rewind;
+    final r = app.casting ? null : app.rewind; // the TV or speaker plays live from the station itself
     _ticking(r != null);
     if (r == null) return const SizedBox(height: 6);
     final canBack = r.available - r.behind > const Duration(seconds: 3);
