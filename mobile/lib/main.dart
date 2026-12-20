@@ -11,6 +11,7 @@ import 'geo/astro.dart';
 import 'services/album_art.dart';
 import 'services/ambient.dart';
 import 'services/art.dart';
+import 'services/cast.dart';
 import 'services/device.dart';
 import 'services/error_log.dart';
 import 'services/song.dart';
@@ -64,6 +65,7 @@ Future<void> main() async {
     artClient: AlbumArtClient(),
     linkClient: SongLinkClient(),
     deezerClient: DeezerClient(),
+    caster: MethodChannelCaster(),
     // A token can be built in at release time (GitHub secret AUDD_API_TOKEN) or set in Settings.
     recognizer: _auddToken.isEmpty ? null : AuddRecognizer(_auddToken),
   );
